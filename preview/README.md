@@ -40,3 +40,39 @@ The native example discards a warm-up trial, checks finite mapped positions and 
 240 fixed steps per case. Each printed phase covers 30 frames per trial. Late samples are frames 210
 through 239. Mapping is deliberately forced even at rest. The browser skips sleeping pieces. Native
 timings exclude the graphics driver and the browser. Browser Solver excludes output mapping and drawing.
+
+## Local materials and UV seams
+
+The paired lab can draw a separate render mesh on the simulated points. This preserves the UV seams
+of the original model and lets several materials use one simulation. Supply local inputs like this.
+
+```sh
+python preview/build.py --pair local/left.bin local/right.bin --swatches local/swatches.json
+```
+
+The example below names files relative to the JSON file. All three PNG maps use the same material UVs.
+Thread is the display color, coverage uses the alpha channel, relief uses red and green for tangent
+normal perturbations and alpha for the strength of the highlight.
+
+```json
+{
+  "surfaces": ["left.surface", "right.surface"],
+  "materials": [
+    {"name": "Lace", "thread": "thread.png", "coverage": "mask.png", "relief": "normal.png"}
+  ]
+}
+```
+
+Each surface starts with two unsigned 32-bit counts for render vertices and triangles, followed by
+these contiguous little-endian arrays in order.
+
+1. Rest positions as three floats per render vertex in the same space as the simulation.
+2. Material UVs as two floats per render vertex with V starting at the top.
+3. Render triangles as three unsigned 32-bit render indices per triangle.
+4. One unsigned 32-bit simulation vertex per render vertex. UV splits share the same displacement.
+   Use 0xffffffff for fixed trim. A triangle containing 0xfffffffe is visible only on the support.
+
+The renderer estimates opacity from coverage, area change and viewing angle. It shades the nearest
+fabric layer. Folded layers do not yet accumulate optical depth. Changing maps leaves material mechanics
+and the current state intact. The browser decodes a set on selection, so a high-resolution set may
+briefly pause the view. The build embeds private PNGs in the output just as it embeds the mesh.

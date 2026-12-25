@@ -1,32 +1,61 @@
 """Build the portable lab. Only Python, Cargo and Rust's wasm target are needed."""
-import base64
-import os
 import argparse
+import base64
 import json
+import os
 from pathlib import Path
 import subprocess
 
+
+def encode(path):
+    return base64.b64encode(path.read_bytes()).decode("ascii")
+
+
+def swatches(path):
+    config = json.loads(path.read_text(encoding="utf-8"))
+    a, b = config["surfaces"]
+    fabrics = []
+    for item in config["materials"]:
+        maps = [encode(path.parent / item[k]) for k in ("thread", "coverage", "relief")]
+        fabrics.append({"name": item["name"], "maps": maps})
+    if not fabrics:
+        raise ValueError("Provide at least one material")
+    return {"surfaces": [encode(path.parent / name) for name in (a, b)], "fabrics": fabrics}
+
+
 cli = argparse.ArgumentParser()
 cli.add_argument("--pair", nargs=2, type=Path, help="Local fitted left and right specimens")
+cli.add_argument("--swatches", type=Path, help="Local surface bindings and PNG map sets for a fitted pair")
 args = cli.parse_args()
-parts = [base64.b64encode(path.read_bytes()).decode() for path in args.pair or []]
+if args.swatches and not args.pair:
+    cli.error("--swatches requires --pair")
+parts = [encode(path) for path in args.pair or []]
+bundle = swatches(args.swatches) if args.swatches else None
 here = Path(__file__).resolve().parent
 os.chdir(here.parent)
 target = Path(os.environ.get("CARGO_TARGET_DIR", "target"))
 subprocess.run(["cargo", "build", "--locked", "--release", "--target",
                 "wasm32-unknown-unknown", "-p", "tactile-lab"], check=True)
-binary = (target / "wasm32-unknown-unknown/release/tactile_lab.wasm").read_bytes()
+binary = target / "wasm32-unknown-unknown/release/tactile_lab.wasm"
 html = (here / "lab.html").read_text(encoding="utf-8")
 for name in ("style.css", "lab.js", "render.js"):
     source = "pair.js" if parts and name == "lab.js" else name
     html = html.replace("{{" + name + "}}", (here / source).read_text(encoding="utf-8"))
 if parts:
-    html = html.replace('type="checkbox" checked','type="checkbox"')
+    html = html.replace('type="checkbox" checked', 'type="checkbox"')
     html = html.replace("Interactive knit sleeve", "Interactive fitted stockings")
     html = html.replace("Knit sleeve", "Stockings").replace("Reset sleeve", "Reset pair").replace("the sleeve.", "the pair.")
-    html = html.replace("01 &nbsp; / &nbsp; NYLON BLEND","02 &nbsp; / &nbsp; FITTED PAIR")
+    html = html.replace("01 &nbsp; / &nbsp; NYLON BLEND", "02 &nbsp; / &nbsp; FITTED PAIR")
     html = html.replace("Drag the cuff down or pull a side outward", "Pull a side · Scroll to zoom · Right-drag to rotate")
-    html = html.replace("<script>const binary=", "<script>const fitted=" + json.dumps(parts) + ";</script><script>const binary=")
+    if bundle:
+        html = html.replace("<aside>", '<aside class="collection">').replace(
+            "<h2>Sample motion</h2>",
+            '<div class="swatch"><label for="fabric">Stocking style</label><button id="turn">Turn 180°</button></div><select id="fabric"></select>'
+            '<h2>Sample motion</h2>')
+        html = html.replace(">Nylon</button>", ">Fabric</button>")
+    # Put data in its own script. Treat local names as text even if they contain end tags.
+    payload = "const fitted=" + json.dumps(parts) + ",bundle=" + json.dumps(bundle).replace("<", "\\u003c") + ";"
+    html = html.replace("<script>const binary=", "<script>" + payload + "</script><script>const binary=")
 out = target / ("Tactile-local.html" if parts else "Tactile.html")
-out.write_text(html.replace("{{wasm}}", base64.b64encode(binary).decode()), encoding="utf-8")
+out.write_text(html.replace("{{wasm}}", encode(binary)), encoding="utf-8")
 print(out.resolve())

@@ -3,3 +3,5 @@
 /local/
 *.bin
 *.html.local
+*.surface
+Tactile-local.html

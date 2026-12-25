@@ -32,17 +32,19 @@ function renderer(canvas,n,rows,pair=false) {
     uniform vec2 scale;
     uniform vec3 view; // orbit, pan x and pan z
     uniform bool pair;
-    out vec3 norm,uv;
+    out vec3 norm,uv,world;
     out float height;
     void main(){
       float c=cos(view.x),s=sin(view.x);
       mat2 orbit=mat2(c,s,-s,c);
       vec2 p=orbit*position.xy;
       gl_Position=vec4((vec2(p.x,position.z)+view.yz)*scale,-p.y*3.,1.);
-      norm=vec3(orbit*normal.xy,normal.z); uv=material; height=length(position.xy)-.05;
+      world=vec3(p,position.z); norm=vec3(orbit*normal.xy,normal.z); uv=material; height=length(position.xy)-.05;
     }`);
   shader(gl.FRAGMENT_SHADER,`
-    in vec3 norm,uv;
+    in vec3 norm,uv,world;
+    uniform bool mapped;
+    uniform sampler2D threadMap,coverageMap,reliefMap;
     in float height;
     uniform int mode;
     uniform bool pair;
@@ -59,6 +61,33 @@ function renderer(canvas,n,rows,pair=false) {
       float rim=pow(1.-abs(n.y),3.);
       vec3 base=(pair?vec3(.89,.715,.625):vec3(.69,.66,.61))*(.77+.27*side)+.04*sheen;
       if(mode<0){pixel=vec4(base,1.);return;}
+      if(mapped && mode==0){
+        // Derive a tangent frame from the deformed triangle. Shared solver
+        // points may have distinct material coordinates either side of a seam.
+        vec3 dx=dFdx(world),dy=dFdy(world);
+        vec2 tx=dFdx(uv.xy),ty=dFdy(uv.xy);
+        float det=tx.x*ty.y-tx.y*ty.x;
+        vec3 tangent=(dx*ty.y-dy*tx.y)*sign(det);
+        vec3 bitangent=(dy*tx.x-dx*ty.x)*sign(det);
+        vec4 relief=texture(reliefMap,uv.xy);
+        vec2 bump=relief.rg*2.-1.;
+        vec3 m=n;
+        if(dot(tangent,tangent)>1e-20 && dot(bitangent,bitangent)>1e-20){
+          m=normalize(n+normalize(tangent)*bump.x+normalize(bitangent)*bump.y);
+        }
+        float opacity=texture(coverageMap,uv.xy).a;
+        if(opacity<.003)discard;
+        // Conserve optical depth per unit of material as the patch stretches.
+        float opticalPath=1./(max(.22,abs(n.y))*clamp(uv.z,.5,4.));
+        float a=1.-pow(max(1.-opacity,0.),opticalPath);
+        vec3 thread=texture(threadMap,uv.xy).rgb;
+        float diffuse=.53+.74*max(0.,dot(m,light));
+        float lobe=pow(max(0.,dot(m,normalize(vec3(-.43,1.,.12)))),19.);
+        float silk=pow(max(0.,dot(m,normalize(vec3(.74,1.,.04)))),31.);
+        vec3 highlight=vec3(.18,.16,.17)*(lobe+.46*silk)*(.5+relief.a);
+        pixel=vec4(thread*diffuse+highlight+vec3(.074,.067,.083)*rim,a);
+        return;
+      }
       // Use rest coordinates for the stitch pattern so it travels with the cloth.
       float stitch=.53*rib(uv.x*116.)+.32*rib(uv.y*138.+.16*sin(uv.x*364.425));
       float fine=.22*rib(uv.x*232.+uv.y*126.);
@@ -97,7 +126,7 @@ function renderer(canvas,n,rows,pair=false) {
   gl.uniform1i(gl.getUniformLocation(program,"pair"),+pair);
   const orbit=gl.getUniformLocation(program,"view");
   gl.uniform3f(orbit,0,0,.12);
-  if(pair) return fittedRenderer(gl,canvas,scale,mode,orbit);
+  if(pair) return fittedRenderer(gl,canvas,scale,mode,orbit,program);
   const data=new Float32Array((n+1)*rows*9),ix=[];
   for(let j=0;j<rows-1;j++)for(let i=0;i<n;i++){
     const a=j*(n+1)+i,b=a+n+1;

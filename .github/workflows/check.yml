@@ -47,6 +47,7 @@ jobs:
           node --check preview/lab.js
           node --check preview/pair.js
           node --check preview/render.js
+          node preview/check.mjs
       - name: Record reference timings
         if: runner.os == 'Linux'
         run: cargo run --release --locked -p tactile-lab --example measure

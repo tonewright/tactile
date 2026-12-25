@@ -25,3 +25,6 @@ input{accent-color:#196655;margin:0}input[type=range]{width:100%}.toggle{justify
 .readout div{flex:1}.readout span{display:block;text-transform:uppercase;font-size:10px;letter-spacing:1px;margin-bottom:6px}.readout b{font:18px Consolas,monospace}
 #reset{width:100%;color:#184d41}
 @media(max-width:1220px){.scale{bottom:85px}}@media(max-width:720px){header{height:56px;padding:0 16px}header span{display:none}main{display:block}#stage{height:59dvh;min-height:360px}.scale{display:none}.tag{left:14px;top:14px;font-size:9px}#tip{font-size:11px;white-space:normal;width:90%;bottom:10px;padding:8px 12px}aside{border-left:none}h1{font-size:26px}}
+select{display:block;width:100%;padding:10px 12px;border:1px solid #aebfb7;border-radius:9px;font:600 14px "Segoe UI",sans-serif;background:#fff;color:#184d41}.collection{padding-block:20px}.collection h2,.collection label{margin-top:16px}.collection .readout{margin:18px 0 14px}
+
+.swatch{display:flex;align-items:center;justify-content:space-between;margin:16px 0 8px}.swatch label{margin:0}#turn{padding:3px 6px;font-size:12px;background:none;border:0;color:#196655;text-decoration:underline;text-underline-offset:3px}

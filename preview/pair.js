@@ -1,5 +1,30 @@
 // Optional local lab. The two sides have independent solver state and share a single depth buffer.
-function fittedRenderer(gl,canvas,scale,mode,orbit){
+function fittedRenderer(gl,canvas,scale,mode,orbit,program){
+  const mapped=gl.getUniformLocation(program,"mapped");
+  const samplers=["threadMap","coverageMap","reliefMap"];
+  const textures=samplers.map((key,i)=>{
+    gl.uniform1i(gl.getUniformLocation(program,key),i);
+    return gl.createTexture();
+  });
+  async function material(item){
+    const images=await Promise.all(item.maps.map(async data=>{
+      const img=new Image();
+      img.src="data:image/png;base64,"+data;
+      await img.decode();
+      return img;
+    }));
+    // Replace the three maps together. The simulation and current grab survive.
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL,gl.NONE);
+    images.forEach((img,i)=>{
+      gl.activeTexture(gl.TEXTURE0+i);
+      gl.bindTexture(gl.TEXTURE_2D,textures[i]);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+    });
+    gl.uniform1i(mapped,1);
+  }
   function put(points,indices,coord){
     const vao=gl.createVertexArray();gl.bindVertexArray(vao);
     const vbo=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,vbo);
@@ -58,10 +83,21 @@ function fittedRenderer(gl,canvas,scale,mode,orbit){
     gl.disable(gl.BLEND);
     gl.depthFunc(gl.LESS);
   }
-  return {put,frame};
+  return {put,frame,material};
 }
 
-function specimen(bytes,sim,renderer){
+function surface(bytes,count){
+  const [nv,nt]=new Uint32Array(bytes.buffer,0,2);
+  if(bytes.length!==8+nv*24+nt*12)throw Error("Invalid surface size");
+  const rest=new Float32Array(bytes.buffer,8,nv*3);
+  const uv=new Float32Array(bytes.buffer,8+nv*12,nv*2);
+  const triangles=new Uint32Array(bytes.buffer,8+nv*20,nt*3);
+  const binding=new Uint32Array(bytes.buffer,8+nv*20+nt*12,nv);
+  if(binding.some(v=>v<0xfffffffe&&v>=count)||triangles.some(v=>v>=nv))throw Error("Invalid surface index");
+  return {rest,uv,triangles,binding};
+}
+
+function specimen(bytes,sim,renderer,source){
   const [nv,nt,nr,sides]=new Uint32Array(bytes.buffer,0,4);
   const input=sim.reserve(bytes.length/4);
   if(!input)throw Error("Specimen exceeds the lab limit");
@@ -72,29 +108,49 @@ function specimen(bytes,sim,renderer){
   const ring=i=>i*(9+sides);
   // Offset the actual rest surface toward the fitted axis. The low-resolution
   // collision envelope can cross the rendered fabric at the knee.
-  const skin=positions.slice();
-  const limits=[Infinity,-Infinity],uv=new Float32Array(nv*2);
-  for(let i=2;i<positions.length;i+=3){
-    limits[0]=Math.min(limits[0],positions[i]);limits[1]=Math.max(limits[1],positions[i]);
-  }
+  const rest=source?.rest??positions,faces=source?.triangles??triangles;
+  const skin=rest.slice(),rendered=source?rest.slice():null;
+  const limits=[Infinity,-Infinity],uv=source?.uv??new Float32Array(nv*2);
   const low=rings[ring(nr-1)+2],high=rings[2];
-  for(let i=0;i<nv;i++){
-    const z=positions[i*3+2],h=(high-z)/(high-low);
+  for(let i=0;i<rest.length/3;i++){
+    const z=rest[i*3+2],h=(high-z)/(high-low);
+    limits[0]=Math.min(limits[0],z);limits[1]=Math.max(limits[1],z);
     const j=ring(Math.max(0,Math.min(nr-1,Math.round(h*(nr-1)))));
     for(let axis=0;axis<2;axis++){
       const k=i*3+axis;
       skin[k]+=(rings[j+axis]-skin[k])*.036;
     }
-    uv[2*i]=Math.atan2(positions[i*3+1]-rings[j+1],positions[i*3]-rings[j])/(2*Math.PI);
-    uv[2*i+1]=h;
+    if(!source){
+      uv[2*i]=Math.atan2(positions[i*3+1]-rings[j+1],positions[i*3]-rings[j])/(2*Math.PI);
+      uv[2*i+1]=h;
+    }
   }
-  const cloth=renderer.put(positions,triangles,uv);
-  const support=renderer.put(skin,triangles);
+  // Reserve two indices for static trim and for the support above a cut.
+  // Never pick or draw the invisible extension as part of the cuff.
+  let visible=faces;
+  if(source){
+    const ix=[];
+    for(let i=0;i<faces.length;i+=3){
+      const a=faces[i],b=faces[i+1],c=faces[i+2];
+      if(source.binding[a]===0xfffffffe||source.binding[b]===0xfffffffe||source.binding[c]===0xfffffffe)continue;
+      ix.push(a,b,c);
+    }
+    visible=new Uint32Array(ix);
+  }
+  const cloth=renderer.put(rest,visible,uv);
+  const support=renderer.put(skin,faces);
   const p={cloth,support,sim,points:positions.slice(),limits,low,high,awake:false};
   p.update=()=>{
     const ptr=sim.positions();
     p.points.set(new Float32Array(sim.memory.buffer,ptr,nv*3));
-    cloth.update(p.points);
+    if(source){
+      for(let v=0;v<source.binding.length;v++){
+        const i=source.binding[v];
+        if(i>=0xfffffffe)continue;
+        for(let k=0;k<3;k++)rendered[3*v+k]=rest[3*v+k]+(p.points[3*i+k]-positions[3*i+k]);
+      }
+    }
+    cloth.update(rendered??p.points);
   };
   return p;
 }
@@ -104,7 +160,11 @@ async function start(){
   const paint=renderer(canvas,0,0,true);
   const decode=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
   const module=await WebAssembly.compile(decode(binary));
-  const parts=fitted.map(data=>specimen(decode(data),new WebAssembly.Instance(module).exports,paint));
+  const parts=fitted.map((data,i)=>{
+    const bytes=decode(data);
+    const source=bundle?surface(decode(bundle.surfaces[i]),new Uint32Array(bytes.buffer)[0]):null;
+    return specimen(bytes,new WebAssembly.Instance(module).exports,paint,source);
+  });
   const top=Math.max(...parts.map(p=>p.limits[1])),bottom=Math.min(...parts.map(p=>p.limits[0]));
   const length=top-bottom,view=[0,0,-.5*(top+bottom)];
   let scale=1,zoom=1,heat=false,held=null,pointer=null,demo=null,previous=0;
@@ -221,6 +281,20 @@ async function start(){
     $("ms").textContent=duration.toFixed(2)+" ms";
     $("active").textContent=moving.toLocaleString();
     $("state").textContent=held?"Pinched":moving?"Settling":"At rest";
+  }
+  if(bundle){
+    const select=$("fabric");
+    $("turn").onclick=()=>{view[0]+=Math.PI;show();marker();};
+    for(const entry of bundle.fabrics)select.add(new Option(entry.name));
+    async function swap(){
+      select.disabled=true;
+      try{
+        await paint.material(bundle.fabrics[select.selectedIndex]);
+        show();
+      }finally{select.disabled=false;}
+    }
+    select.onchange=()=>swap().catch(e=>{$("tip").textContent=e.message;});
+    await swap();
   }
   resize();reset();new ResizeObserver(resize).observe(canvas);requestAnimationFrame(tick);
 }
