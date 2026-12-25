@@ -18,6 +18,10 @@ use crate::weave::Weave;
 // before a grip on it is full.
 const PUSH: f32 = 1.2e7;
 const HOLD: f32 = 2.0e6;
+// The first 30 mm of knit keep 40 percent of their length while there
+// is room beyond the thickness of the gathered layers.
+const CUFF: f32 = 0.03;
+const CUFF_SHARE: f32 = 0.4;
 const HAND: f32 = 400.0;
 const GRAVITY: f32 = 9.81;
 // What a knit's own rubbing and the air take of a point's speed, a share a second.
@@ -437,7 +441,11 @@ impl Cloth {
     fn swept(&self, v: usize, hand: f32) -> f32 {
         let [edge, room] = self.sweep[v];
         let tight = ((room - hand) / room.max(1e-6)).clamp(0.0, self.gather);
-        (edge + hand + (self.down[v] - edge) * tight).min(edge + room)
+        // The reinforced cuff folds less tightly than the rest of the knit.
+        // Leave it room to stay upright above the gathered layers.
+        let depth = self.down[v] - edge;
+        let cuff = depth.clamp(0., CUFF) * (CUFF_SHARE - tight).max(0.0);
+        (edge + hand + depth * tight + cuff.min((room - hand - room * tight).max(0.))).min(edge + room)
     }
 
     fn pulled(&self, weave: &Weave, knit: &Knit, v: usize, own: &mut Own) {

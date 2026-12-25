@@ -90,8 +90,20 @@ fn a_garment_folds_over_itself_as_its_edge_is_pulled_comes_to_rest_and_is_worn_a
 
 #[test]
 fn a_garment_pulled_all_the_way_gathers_below_the_hand_with_its_edge_outside_out() {
-    let (places, triangles) = tube(AROUND);
-    let mut garment = garment(&places, &triangles).unwrap();
+    let (mut places, triangles) = tube(AROUND);
+    gathered(&places, &triangles);
+    // Exercise the same contact constraints with a differently rounded rest mesh.
+    for (i, p) in places.iter_mut().enumerate() {
+        let angle = TAU * (i as u32 % AROUND) as f32 / AROUND as f32;
+        let (sin, cos) = f64::from(angle).sin_cos();
+        p[0] = REACH * cos as f32;
+        p[1] = REACH * sin as f32;
+    }
+    gathered(&places, &triangles);
+}
+
+fn gathered(places: &[P], triangles: &[[u32; 3]]) {
+    let mut garment = garment(places, triangles).unwrap();
     let far = 0.18;
     (1..=60).for_each(|k| garment.step(far * k as f32 / 60.0, FRAME, LIVE));
     (0..180)
@@ -107,13 +119,13 @@ fn a_garment_pulled_all_the_way_gathers_below_the_hand_with_its_edge_outside_out
         cross(sub(at[t[1] as usize], at[t[0] as usize]), sub(at[t[2] as usize], at[t[0] as usize]))
     };
     let edge = &triangles[..4 * AROUND as usize];
-    let turned = edge.iter().filter(|t| dot(facing(&places, t), facing(&lies, t)) < 0.0).count();
+    let turned = edge.iter().filter(|t| dot(facing(places, t), facing(&lies, t)) < 0.0).count();
     assert!(turned * 20 < edge.len(), "its edge is not turned over the fabric below, {turned} of {}", edge.len());
     let long = |at: &[P], a: u32, b: u32| norm(sub(at[a as usize], at[b as usize]));
     let most = triangles
         .iter()
         .flat_map(|t| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])])
-        .map(|(a, b)| long(&lies, a, b) / long(&places, a, b))
+        .map(|(a, b)| long(&lies, a, b) / long(places, a, b))
         .fold(0.0, f32::max);
     assert!(most < 1.25, "it gathers rather than stretches, {most}");
 }

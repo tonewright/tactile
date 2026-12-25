@@ -120,8 +120,11 @@ impl Limb {
     pub(crate) fn skin(&self, down: f32, turn: f32) -> P {
         let k = self.along.partition_point(|a| *a <= down).clamp(1, self.rings.len() - 1) - 1;
         let share = (down - self.along[k]) / (self.along[k + 1] - self.along[k]);
+        // A one-ulp angular difference can swap the contacting layers of a
+        // compressed cuff. Round the trigonometric results only after evaluation.
+        let (sin, cos) = f64::from(TAU * turn).sin_cos();
+        let (sin, cos) = (sin as f32, cos as f32);
         let on = |r: &Ring| {
-            let (sin, cos) = (TAU * turn).sin_cos();
             let reach = between(&r.reach, turn);
             add(r.centre, add(scale(r.across[0], reach * cos), scale(r.across[1], reach * sin)))
         };
@@ -149,8 +152,8 @@ impl Limb {
         let off = sub(p, mix(a.centre, b.centre));
         let across = [mix(a.across[0], b.across[0]), mix(a.across[1], b.across[1])];
         let (x, y) = (dot(off, across[0]), dot(off, across[1]));
-        let turn = (y.atan2(x) / TAU).rem_euclid(1.0);
-        (k, share, add(scale(across[0], x), scale(across[1], y)), turn, x.hypot(y))
+        let turn = (f64::from(y).atan2(f64::from(x)) as f32 / TAU).rem_euclid(1.0);
+        (k, share, add(scale(across[0], x), scale(across[1], y)), turn, (x * x + y * y).sqrt())
     }
 
     pub(crate) fn over(&self, p: P, hint: u32) -> Over {
