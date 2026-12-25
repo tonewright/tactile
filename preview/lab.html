@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tactile · Knit lab</title><style>{{style.css}}</style></head>
+<body>
+<header><b><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M2 25Q5 -8 12 16T22 16T30 7M2 17Q7 -9 14 12T25 10T30 4"/></svg>Tactile</b><span>KNIT LAB &nbsp; / &nbsp; 01</span><em id="state">Starting</em></header>
+<main>
+<section id="stage">
+<canvas aria-label="Interactive knit sleeve. Drag an edge or use the sample motions."></canvas>
+<div class="tag">01 &nbsp; / &nbsp; NYLON BLEND</div>
+<div class="scale"><i></i>50 mm</div>
+<div class="pin"></div>
+<div id="tip">Drag the cuff down or pull a side outward</div>
+</section>
+<aside>
+<h1>Knit sleeve</h1>
+<p>Pinch the top edge to gather the cuff. Pull the fabric below it to stretch a patch, then release.</p>
+<h2>Sample motion</h2>
+<div class="pair"><button id="patch">Side pull</button><button id="edge">Cuff roll</button></div>
+<h2>Material view</h2>
+<div class="pair select"><button id="yarn" aria-pressed="true">Nylon</button><button id="heat" aria-pressed="false">Stretch</button></div>
+<label for="force">Pinch force <output id="forceValue">10 N</output></label>
+<input id="force" type="range" min="2" max="40" step="1" value="10">
+<label for="friction">Surface grip <output id="gripValue">1.0×</output></label>
+<input id="friction" type="range" min="0.2" max="2" step="0.1" value="1">
+<label class="toggle"><input id="fine" type="checkbox" checked> Fine simulation</label>
+<small>Grip and resolution changes reset the sleeve.</small>
+<div class="readout"><div><span>Solver</span><b id="ms">—</b></div><div><span>Active points</span><b id="active">—</b></div></div>
+<button id="reset">↺ &nbsp; Reset sleeve</button>
+</aside>
+</main>
+<script>const binary="{{wasm}}";</script><script>{{render.js}}</script><script>{{lab.js}}</script>
+</body></html>

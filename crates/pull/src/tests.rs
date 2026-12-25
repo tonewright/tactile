@@ -24,7 +24,13 @@ impl Asking for Made {
         let bones: Vec<Bone> = joints().into_iter().map(|(parent, joint)| Bone { parent, joint, body: true }).collect();
         let slots: Vec<Option<usize>> = (0..bones.len()).map(Some).collect();
         let figure = Figure { bones: &bones, left: [1.0, 0.0, 0.0], metre: 1.0 };
-        find(&figure, &Mesh { places: &self.places, weights: &self.weights, bones: &slots }, &self.triangles, || *under, asked)
+        find(
+            &figure,
+            &Mesh { places: &self.places, weights: &self.weights, bones: &slots },
+            &self.triangles,
+            || *under,
+            asked,
+        )
     }
 }
 
@@ -53,14 +59,21 @@ fn a_stocking_is_cut_from_its_rim_to_the_ankle_and_its_foot_is_left() {
         }
         if let Some(band) = band.filter(|_| v / 24 < 140) {
             assert!((f64::from(band) - (0.8 - height) / 0.01).abs() < 1.5, "band {band} at {height}");
-            assert!(reads.iter().all(|r| cut.copy(band, cut.cut.worn[0].slots.iter().position(|&s| s == r.0).unwrap()).is_some()), "every slot a vertex reads has a copy in its band");
+            assert!(
+                reads
+                    .iter()
+                    .all(|r| cut.copy(band, cut.cut.worn[0].slots.iter().position(|&s| s == r.0).unwrap()).is_some()),
+                "every slot a vertex reads has a copy in its band"
+            );
         }
     }
 }
 
 #[test]
 fn a_piece_off_a_limb_along_one_segment_or_not_round_it_is_refused() {
-    let upright = |from: f64, to: f64, radius: f64| -> Vec<(Vec3, f64)> { (0..=40).map(|i| ([0.0, 0.0, from + (to - from) * f64::from(i) / 40.0], radius)).collect() };
+    let upright = |from: f64, to: f64, radius: f64| -> Vec<(Vec3, f64)> {
+        (0..=40).map(|i| ([0.0, 0.0, from + (to - from) * f64::from(i) / 40.0], radius)).collect()
+    };
     let shirt = Made::default().tube(&upright(1.35, 0.95, 0.15), &[(1, 0.0), (0, 0.3)], 0.05);
     assert_eq!(shirt.find(&GAME, Asked::default()).unwrap_err(), Refused::NoLimb);
     let mut skirt = Made::default().tube(&upright(1.0, 0.5, 0.2), &[(0, 0.0)], 0.05);
@@ -69,7 +82,10 @@ fn a_piece_off_a_limb_along_one_segment_or_not_round_it_is_refused() {
         *w = vec![(0, 1.0 - low), (THIGH[usize::from(p[0] < 0.0)], low)];
     }
     for side in [None, Some(Side::Left)] {
-        assert!(matches!(skirt.find(&GAME, Asked { side, from_end: false }), Err(Refused::Pair | Refused::Shared | Refused::NoLimb)));
+        assert!(matches!(
+            skirt.find(&GAME, Asked { side, from_end: false }),
+            Err(Refused::Pair | Refused::Shared | Refused::NoLimb)
+        ));
     }
     let (line, _) = leg(0, 0.8);
     let garter = Made::default().tube(&line[..20], &[(THIGH[0], 0.0)], 0.01);
@@ -87,7 +103,10 @@ fn a_pair_in_one_piece_takes_a_side_and_one_surface_over_both_is_refused() {
     assert_eq!(pair.find(&GAME, Asked::default()).unwrap_err(), Refused::Pair);
     let found = pair.find(&GAME, left()).unwrap();
     assert!(found.placed.iter().all(|p| pair.places[p.0 as usize][0] > 0.0));
-    assert_eq!(stocking(0).find(&GAME, Asked { side: Some(Side::Right), from_end: false }).unwrap_err(), Refused::NoSide);
+    assert_eq!(
+        stocking(0).find(&GAME, Asked { side: Some(Side::Right), from_end: false }).unwrap_err(),
+        Refused::NoSide
+    );
     let half = pair.places.len() as u32 / 2;
     pair.triangles.push([0, 1, half]);
     assert_eq!(pair.find(&GAME, left()).unwrap_err(), Refused::Shared);
@@ -104,7 +123,11 @@ fn a_section_is_the_skin_under_the_piece_and_a_piece_over_nothing_is_refused() {
     assert!((wide(&found) - 0.045).abs() < 5e-4, "{}", wide(&found));
     assert!((wide(&made.find(&GAME, Asked::default()).unwrap()) - 0.05).abs() < 5e-4);
     let coat = made.surfaces(1.3, middle);
-    assert_eq!(made.find(&Under { surfaces: &[&coat], game: false }, Asked::default()).unwrap_err(), Refused::Bare, "what lies over it is no skin");
+    assert_eq!(
+        made.find(&Under { surfaces: &[&coat], game: false }, Asked::default()).unwrap_err(),
+        Refused::Bare,
+        "what lies over it is no skin"
+    );
 }
 
 #[test]
@@ -135,7 +158,9 @@ fn bands_grow_taller_until_every_pull_fits_and_are_refused_where_none_does() {
 #[test]
 fn a_slanted_rim_has_the_same_fit_on_every_bake() {
     let mut m = stocking(0);
-    for p in &mut m.places { p[2] += 0.1 * p[1]; }
+    for p in &mut m.places {
+        p[2] += 0.1 * p[1];
+    }
     let baseline = m.find(&GAME, Asked::default()).unwrap();
     for _ in 0..4 {
         let fit = m.find(&GAME, Asked::default()).unwrap();

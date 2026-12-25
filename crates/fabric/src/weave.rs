@@ -31,8 +31,12 @@ pub(crate) struct Fan {
 
 impl Fan {
     fn of(point: u32, meets: &[(u32, u8)], patches: &[Patch]) -> Fan {
-        let corner = |lane: usize, k: usize| meets.get(lane).map(|&(patch, corner)| (&patches[patch as usize], (usize::from(corner) + k) % 3));
-        let each = |k: usize, by: fn(&Patch) -> [f32; 3]| Four::of(std::array::from_fn(|lane| corner(lane, k).map_or(0.0, |(patch, c)| by(patch)[c])));
+        let corner = |lane: usize, k: usize| {
+            meets.get(lane).map(|&(patch, corner)| (&patches[patch as usize], (usize::from(corner) + k) % 3))
+        };
+        let each = |k: usize, by: fn(&Patch) -> [f32; 3]| {
+            Four::of(std::array::from_fn(|lane| corner(lane, k).map_or(0.0, |(patch, c)| by(patch)[c])))
+        };
         Fan {
             others: [1, 2].map(|k| std::array::from_fn(|lane| corner(lane, k).map_or(point, |(patch, c)| patch.of[c]))),
             round: [0, 1, 2].map(|k| each(k, |patch| patch.round)),
@@ -128,7 +132,12 @@ impl Weave {
             let (r, s) = ([v[1] / det, -u[1] / det], [-v[0] / det, u[0] / det]);
             let at = patches.len() as u32;
             let whole = 0.5 * norm(cross(a, b));
-            patches.push(Patch { of: *t, round: [-r[0] - r[1], r[0], r[1]], along: [-s[0] - s[1], s[0], s[1]], area: 0.5 * det.abs() });
+            patches.push(Patch {
+                of: *t,
+                round: [-r[0] - r[1], r[0], r[1]],
+                along: [-s[0] - s[1], s[0], s[1]],
+                area: 0.5 * det.abs(),
+            });
             let worn = |d: P| [dot(d, round), dot(d, along)];
             flat.push([[0.0; 2], worn(a), worn(b)]);
             for k in 0..3 {
@@ -170,7 +179,8 @@ impl Weave {
             .iter()
             .enumerate()
             .map(|(v, meets)| {
-                let mut near: Vec<u32> = meets.iter().flat_map(|&(p, _)| patches[p as usize].of).filter(|&o| o as usize != v).collect();
+                let mut near: Vec<u32> =
+                    meets.iter().flat_map(|&(p, _)| patches[p as usize].of).filter(|&o| o as usize != v).collect();
                 near.sort_unstable();
                 near.dedup();
                 near
@@ -180,8 +190,19 @@ impl Weave {
             let own = (v as u32, row.get(&(v as u32)).copied().unwrap_or_default());
             std::iter::once(own).chain(row.into_iter().filter(|(o, _)| *o as usize != v)).collect::<Vec<_>>()
         };
-        let fans = meets.iter().enumerate().map(|(v, meets)| meets.chunks(4).map(|some| Fan::of(v as u32, some, &patches)).collect());
+        let fans = meets
+            .iter()
+            .enumerate()
+            .map(|(v, meets)| meets.chunks(4).map(|some| Fan::of(v as u32, some, &patches)).collect());
         let fans = Rows::of(fans.collect());
-        Weave { worn, patches, fans, bends: Rows::of(bends.into_iter().enumerate().map(rows).collect()), mass, area, near: Rows::of(near) }
+        Weave {
+            worn,
+            patches,
+            fans,
+            bends: Rows::of(bends.into_iter().enumerate().map(rows).collect()),
+            mass,
+            area,
+            near: Rows::of(near),
+        }
     }
 }

@@ -221,11 +221,19 @@ impl Cloth {
 
     /// Fingers taking the fabric worn within `reach` of `centre`, holding `holds` newtons of it; ones that take its
     /// edge carry it no further than `most` down the limb. Whether they took any.
-    pub fn pinch(&mut self, (weave, limb): (&Weave, &Limb), centre: P, (reach, holds, thick): (f32, f32, f32), most: f32) -> bool {
+    pub fn pinch(
+        &mut self,
+        (weave, limb): (&Weave, &Limb),
+        centre: P,
+        (reach, holds, thick): (f32, f32, f32),
+        most: f32,
+    ) -> bool {
         if !centre.iter().all(|x| x.is_finite()) {
             return false;
         }
-        let Some(pinch) = Pinch::new((&weave.worn, &self.at, &self.held), centre, (reach, holds, thick), limb) else { return false };
+        let Some(pinch) = Pinch::new((&weave.worn, &self.at, &self.held), centre, (reach, holds, thick), limb) else {
+            return false;
+        };
         self.pinch = Some(pinch);
         (self.hooked, self.reach) = (self.hand, most);
         self.rested = 0.0;
@@ -247,6 +255,10 @@ impl Cloth {
     pub fn let_go(&mut self, limb: &Limb) -> Option<f32> {
         let pinch = self.pinch.take()?;
         self.left = true;
+        // A patch can sleep under a stationary fingertip. Removing that constraint
+        // changes its force balance even when the opening has not moved.
+        self.rested = 0.0;
+        pinch.points().for_each(|v| self.still[v] = 0);
         if pinch.hooks {
             return Some(self.hand);
         }
@@ -345,7 +357,14 @@ impl Cloth {
             };
             let floor = self.fit[v] * (1.0 - (on.down - self.down[v]).abs() / FITTED).max(0.0);
             self.ring[v] = on.ring;
-            self.skin[v] = Skin { normal: on.normal, out: on.out - dot(on.normal, self.at[v]), way: on.way, down: on.down - dot(on.way, self.at[v]), floor, rub };
+            self.skin[v] = Skin {
+                normal: on.normal,
+                out: on.out - dot(on.normal, self.at[v]),
+                way: on.way,
+                down: on.down - dot(on.way, self.at[v]),
+                floor,
+                rub,
+            };
             self.toward[v] = add(self.at[v], scale(add(self.speed[v], scale(self.down_way, GRAVITY * h)), h));
             self.at[v] = add(self.at[v], scale(self.speed[v], h));
         }
@@ -508,7 +527,13 @@ impl Cloth {
             pushed(&mut own, touch.normal, PUSH * wide * deep * by, PUSH * wide * by * by);
             let off = sub(apart, touch.was);
             let aside = add(touch.shear, sub(off, scale(touch.normal, dot(off, touch.normal))));
-            rubbed(&mut own, touch.normal, aside, (HOLD * wide).min(knit.layer * PUSH * wide * deep / norm(aside).max(1e-9)), by);
+            rubbed(
+                &mut own,
+                touch.normal,
+                aside,
+                (HOLD * wide).min(knit.layer * PUSH * wide * deep / norm(aside).max(1e-9)),
+                by,
+            );
         }
         add(x, solved(&own))
     }

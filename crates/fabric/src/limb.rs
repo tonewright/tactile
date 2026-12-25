@@ -54,10 +54,14 @@ impl Limb {
     /// The limb of `rings`, its skin drawn in to where `worn` lies on it: each a triangle of what is worn there.
     /// Requires at least two finite rings, each with a nondegenerate frame and positive radii.
     pub fn new(rings: Vec<Ring>, worn: impl Iterator<Item = [P; 3]>) -> Option<Limb> {
-        if rings.len() < 2 || rings.iter().any(|r| r.reach.is_empty()
-            || r.reach.iter().any(|x| !x.is_finite() || *x <= 0.)
-            || !r.centre.iter().chain(r.across.iter().flatten()).all(|x| x.is_finite())
-            || norm(cross(r.across[0], r.across[1])) < 1e-6) {
+        if rings.len() < 2
+            || rings.iter().any(|r| {
+                r.reach.is_empty()
+                    || r.reach.iter().any(|x| !x.is_finite() || *x <= 0.)
+                    || !r.centre.iter().chain(r.across.iter().flatten()).all(|x| x.is_finite())
+                    || norm(cross(r.across[0], r.across[1])) < 1e-6
+            })
+        {
             return None;
         }
         let way: Vec<P> = rings.iter().map(|r| cross(r.across[0], r.across[1])).collect();
@@ -88,7 +92,9 @@ impl Limb {
                 continue;
             }
             for (k, reach) in ring.reach.iter_mut().enumerate() {
-                let near = (0..ROUND).map(|d| [(k + d) % ROUND, (k + ROUND - d) % ROUND]).find_map(|two| two.into_iter().find(|&k| seen[k] < f32::MAX));
+                let near = (0..ROUND)
+                    .map(|d| [(k + d) % ROUND, (k + ROUND - d) % ROUND])
+                    .find_map(|two| two.into_iter().find(|&k| seen[k] < f32::MAX));
                 *reach = near.map_or(*reach, |k| seen[k]);
             }
         }
@@ -97,7 +103,8 @@ impl Limb {
             for (r, ring) in limb.rings.iter_mut().enumerate() {
                 let (up, down) = (&was[r.saturating_sub(1)], &was[(r + 1).min(was.len() - 1)]);
                 for k in 0..ROUND {
-                    ring.reach[k] = 0.4 * was[r][k] + 0.15 * (up[k] + down[k] + was[r][(k + 1) % ROUND] + was[r][(k + ROUND - 1) % ROUND]);
+                    ring.reach[k] = 0.4 * was[r][k]
+                        + 0.15 * (up[k] + down[k] + was[r][(k + 1) % ROUND] + was[r][(k + ROUND - 1) % ROUND]);
                 }
             }
         }
@@ -154,16 +161,25 @@ impl Limb {
         let low = at.floor();
         let (part, j) = (at - low, (low as i32).rem_euclid(ROUND as i32) as usize);
         let i = (j + 1) % ROUND;
-        let (upper, lower) = (a.reach[j] * (1.0 - part) + a.reach[i] * part, b.reach[j] * (1.0 - part) + b.reach[i] * part);
+        let (upper, lower) =
+            (a.reach[j] * (1.0 - part) + a.reach[i] * part, b.reach[j] * (1.0 - part) + b.reach[i] * part);
         let apart = self.along[k + 1] - self.along[k];
         let reach = upper * (1.0 - held) + lower * held;
-        let round = ((a.reach[i] - a.reach[j]) * (1.0 - held) + (b.reach[i] - b.reach[j]) * held) * ROUND as f32 / (TAU * reach.max(1e-4));
+        let round = ((a.reach[i] - a.reach[j]) * (1.0 - held) + (b.reach[i] - b.reach[j]) * held) * ROUND as f32
+            / (TAU * reach.max(1e-4));
         let slope = (lower - upper) / apart;
         let way = add(scale(self.way[k], 1.0 - held), scale(self.way[k + 1], held));
         let out = scale(off, 1.0 / long.max(1e-6));
         let normal = sub(out, add(scale(way, slope), scale(cross(way, out), round)));
         let steep = norm(normal);
-        Over { ring: k as u32, down: self.along[k] + share * apart, out: (long - reach) / steep, normal: scale(normal, 1.0 / steep), way, turn }
+        Over {
+            ring: k as u32,
+            down: self.along[k] + share * apart,
+            out: (long - reach) / steep,
+            normal: scale(normal, 1.0 / steep),
+            way,
+            turn,
+        }
     }
 }
 

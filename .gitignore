@@ -1,2 +1,5 @@
 /target/
 *.pdb
+/local/
+*.bin
+*.html.local

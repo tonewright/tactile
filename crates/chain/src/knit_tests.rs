@@ -78,8 +78,15 @@ fn fingers_drag_the_knit_above_them_once_it_is_taut_and_gather_what_lies_ahead_a
     drawn(&mut chain, 20, rest[20] + 0.15);
     let at = chain.places();
     assert_eq!(at[20], rest[20] + 0.15, "the fingers hold their band in the step they move");
-    assert!(at[..21].windows(2).all(|w| w[1] - w[0] <= TALL * (1.0 + KNIT.stretch) + 1e-9), "the knit it drags is no longer than it stretches");
-    assert!((at[0] - rest[0] - (0.15 - 20.0 * TALL * KNIT.stretch)).abs() < 1e-9, "so the opening is dragged down: {}", at[0]);
+    assert!(
+        at[..21].windows(2).all(|w| w[1] - w[0] <= TALL * (1.0 + KNIT.stretch) + 1e-9),
+        "the knit it drags is no longer than it stretches"
+    );
+    assert!(
+        (at[0] - rest[0] - (0.15 - 20.0 * TALL * KNIT.stretch)).abs() < 1e-9,
+        "so the opening is dragged down: {}",
+        at[0]
+    );
     assert!((at[21] - at[20] - KNIT.pitch).abs() < 1e-9, "what lies ahead gathers");
     assert_eq!(at[60..], rest[60..], "what the gather has not met is worn");
     assert!(chain.wakes(&KNIT, rest[0], 0.0) && !chain.settled());
@@ -111,7 +118,10 @@ fn fabric_fingers_let_go_lies_as_they_left_it_until_its_slider_moves() {
     chain.let_go();
     assert!(chain.wakes(&KNIT, left + 0.05, 0.0));
     run(&mut chain, left + 0.05, 0.0, STEP, 1.5, |_| ());
-    assert!((chain.places()[10] - chain.places()[0] - 10.0 * KNIT.pitch).abs() < 1e-3, "its slider gathers it under the opening");
+    assert!(
+        (chain.places()[10] - chain.places()[0] - 10.0 * KNIT.pitch).abs() < 1e-3,
+        "its slider gathers it under the opening"
+    );
 }
 
 #[test]

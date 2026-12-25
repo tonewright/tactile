@@ -16,7 +16,11 @@ const COARSE: Grain = Grain { round: 24, row: 0.01 };
 pub(crate) const FRAME: f32 = 1.0 / 60.0;
 
 pub(crate) fn limb(worn: &[P], triangles: &[[u32; 3]]) -> Limb {
-    let ring = |k: u8| Ring { centre: [0.0, 0.0, -0.06 * f32::from(k)], across: [[1.0, 0.0, 0.0], [0.0, -1.0, 0.0]], reach: vec![REACH; 16] };
+    let ring = |k: u8| Ring {
+        centre: [0.0, 0.0, -0.06 * f32::from(k)],
+        across: [[1.0, 0.0, 0.0], [0.0, -1.0, 0.0]],
+        reach: vec![REACH; 16],
+    };
     Limb::new((0..5).map(ring).collect(), triangles.iter().map(|t| t.map(|v| worn[v as usize]))).unwrap()
 }
 
@@ -27,7 +31,9 @@ pub(crate) fn tube(around: u32) -> (Vec<P>, Vec<[u32; 3]>) {
     };
     let places = (0..=16).flat_map(|row| (0..AROUND).map(move |k| place(row, k))).collect();
     let at = |row: u32, k: u32| row * AROUND + k % AROUND;
-    let quad = |row: u32, k: u32| [[at(row, k), at(row + 1, k), at(row, k + 1)], [at(row, k + 1), at(row + 1, k), at(row + 1, k + 1)]];
+    let quad = |row: u32, k: u32| {
+        [[at(row, k), at(row + 1, k), at(row, k + 1)], [at(row, k + 1), at(row + 1, k), at(row + 1, k + 1)]]
+    };
     (places, (0..16).flat_map(|row| (0..around).flat_map(move |k| quad(row, k))).collect())
 }
 
@@ -46,19 +52,31 @@ fn a_garment_folds_over_itself_as_its_edge_is_pulled_comes_to_rest_and_is_worn_a
     garment.step(0.0, FRAME, LIVE);
     assert!(garment.moving() == 0 && furthest(&mut garment, &places) < 1e-5, "untouched, it lies where it is worn");
 
-    let pulled = |garment: &mut Garment, from: f32, to: f32| (1..=30).for_each(|k| garment.step(from + (to - from) * k as f32 / 30.0, FRAME, LIVE));
-    let rest = |garment: &mut Garment, at: f32| (0..180).take_while(|_| {
-        garment.step(at, FRAME, LIVE);
-        garment.moving() > 0
-    }).count();
+    let pulled = |garment: &mut Garment, from: f32, to: f32| {
+        (1..=30).for_each(|k| garment.step(from + (to - from) * k as f32 / 30.0, FRAME, LIVE))
+    };
+    let rest = |garment: &mut Garment, at: f32| {
+        (0..180)
+            .take_while(|_| {
+                garment.step(at, FRAME, LIVE);
+                garment.moving() > 0
+            })
+            .count()
+    };
     pulled(&mut garment, 0.0, 0.1);
     assert!(rest(&mut garment, 0.1) < 180, "a still hand lets it come to rest");
     let lies = garment.lies();
     let out = |p: P| p[0].hypot(p[1]) - REACH;
     let edge = lies[..AROUND as usize].iter().map(|one| -one.at[2]).sum::<f32>() / AROUND as f32;
     assert!((edge - 0.1).abs() < 0.01, "its edge is in the hand, {edge}");
-    let (least, most) = lies.iter().map(|one| out(one.at)).fold((f32::MAX, f32::MIN), |(least, most), out| (least.min(out), most.max(out)));
-    assert!(least > -1e-3 && most > STOCKING.thick, "no point goes under the skin, and one layer lies on another: {least} {most}");
+    let (least, most) = lies
+        .iter()
+        .map(|one| out(one.at))
+        .fold((f32::MAX, f32::MIN), |(least, most), out| (least.min(out), most.max(out)));
+    assert!(
+        least > -1e-3 && most > STOCKING.thick,
+        "no point goes under the skin, and one layer lies on another: {least} {most}"
+    );
     assert!(garment.strain() < 0.8, "it folds rather than stretches, {}", garment.strain());
 
     pulled(&mut garment, 0.1, 0.0);
@@ -76,19 +94,27 @@ fn a_garment_pulled_all_the_way_gathers_below_the_hand_with_its_edge_outside_out
     let mut garment = garment(&places, &triangles).unwrap();
     let far = 0.18;
     (1..=60).for_each(|k| garment.step(far * k as f32 / 60.0, FRAME, LIVE));
-    (0..180).take_while(|_| {
-        garment.step(far, FRAME, LIVE);
-        garment.moving() > 0
-    }).count();
+    (0..180)
+        .take_while(|_| {
+            garment.step(far, FRAME, LIVE);
+            garment.moving() > 0
+        })
+        .count();
     let lies: Vec<P> = garment.lies().iter().map(|one| one.at).collect();
     let highest = lies.iter().map(|p| -p[2]).fold(f32::MAX, f32::min);
     assert!(highest > far - 0.005, "nothing is left above the hand, {highest}");
-    let facing = |at: &[P], t: &[u32; 3]| cross(sub(at[t[1] as usize], at[t[0] as usize]), sub(at[t[2] as usize], at[t[0] as usize]));
+    let facing = |at: &[P], t: &[u32; 3]| {
+        cross(sub(at[t[1] as usize], at[t[0] as usize]), sub(at[t[2] as usize], at[t[0] as usize]))
+    };
     let edge = &triangles[..4 * AROUND as usize];
     let turned = edge.iter().filter(|t| dot(facing(&places, t), facing(&lies, t)) < 0.0).count();
     assert!(turned * 20 < edge.len(), "its edge is not turned over the fabric below, {turned} of {}", edge.len());
     let long = |at: &[P], a: u32, b: u32| norm(sub(at[a as usize], at[b as usize]));
-    let most = triangles.iter().flat_map(|t| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]).map(|(a, b)| long(&lies, a, b) / long(&places, a, b)).fold(0.0, f32::max);
+    let most = triangles
+        .iter()
+        .flat_map(|t| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])])
+        .map(|(a, b)| long(&lies, a, b) / long(&places, a, b))
+        .fold(0.0, f32::max);
     assert!(most < 1.25, "it gathers rather than stretches, {most}");
 }
 
@@ -112,9 +138,14 @@ fn a_bow_sewn_on_a_garment_keeps_its_shape_and_stands_upright_outside_the_fabric
     let upright = dot(out(&bow), out(now)) / (norm(out(&bow)) * norm(out(now)));
     assert!(upright > 0.95, "it stands as it was sewn, {upright}");
     let reach = |p: P| p[0].hypot(p[1]);
-    let under: Vec<f32> = lies[..first as usize].iter().filter(|p| norm(sub(**p, now[0])) < 0.015).map(|p| reach(*p)).collect();
+    let under: Vec<f32> =
+        lies[..first as usize].iter().filter(|p| norm(sub(**p, now[0])) < 0.015).map(|p| reach(*p)).collect();
     let most = under.iter().copied().fold(0.0, f32::max);
-    assert!(!under.is_empty() && reach(now[0]) >= most - STOCKING.thick, "it lies on the outside of the fabric under it, {} {most}", reach(now[0]));
+    assert!(
+        !under.is_empty() && reach(now[0]) >= most - STOCKING.thick,
+        "it lies on the outside of the fabric under it, {} {most}",
+        reach(now[0])
+    );
 }
 
 #[test]
@@ -139,27 +170,31 @@ fn a_layer_is_found_past_the_edge_of_a_stretched_patch_and_no_further() {
 #[test]
 fn invalid_inputs_are_rejected_before_sampling_or_consuming_a_drag() {
     assert!(Limb::new(Vec::new(), std::iter::empty()).is_none());
-    let (p,t) = tube(AROUND);
-    let build = |knit, grain| Garment::new(&p, &t, limb(&p,&t), knit, grain, [0.,0.,-1.]);
+    let (p, t) = tube(AROUND);
+    let build = |knit, grain| Garment::new(&p, &t, limb(&p, &t), knit, grain, [0., 0., -1.]);
     assert!(build(Knit { thick: -0.01, ..STOCKING }, COARSE).is_none());
     assert!(build(STOCKING, Grain { row: 1e-30, ..COARSE }).is_none());
-    let mut g = build(STOCKING,COARSE).unwrap();
-    assert!(g.pinch(0,10.,0.015));
-    g.drag([0.,0.,-0.01]);
-    for dt in [0., -1., f32::NAN] { g.step(0.,dt,LIVE); }
-    g.step(0.,FRAME,Effort { steps:0, ..LIVE });
-    g.step(0.,FRAME,LIVE);
-    assert!((g.let_go().unwrap()-0.01).abs() < 0.001);
+    let mut g = build(STOCKING, COARSE).unwrap();
+    assert!(g.pinch(0, 10., 0.015));
+    g.drag([0., 0., -0.01]);
+    for dt in [0., -1., f32::NAN] {
+        g.step(0., dt, LIVE);
+    }
+    g.step(0., FRAME, Effort { steps: 0, ..LIVE });
+    g.step(0., FRAME, LIVE);
+    assert!((g.let_go().unwrap() - 0.01).abs() < 0.001);
 }
 
 #[test]
 fn section_conversion_scales_positions_and_radii_only() {
     let section = tactile_cut::Section {
-        centre: [10.,20.,30.], across: [[1.,0.,0.],[0.,1.,0.]],
-        reach: [5.; tactile_cut::SIDES], skin: Default::default(),
+        centre: [10., 20., 30.],
+        across: [[1., 0., 0.], [0., 1., 0.]],
+        reach: [5.; tactile_cut::SIDES],
+        skin: Default::default(),
     };
-    let ring = Ring::from_section(&section,100.);
-    assert_eq!(ring.centre,[0.1,0.2,0.3]);
-    assert_eq!(ring.across[0],[1.,0.,0.]);
-    assert_eq!(ring.reach[0],0.05);
+    let ring = Ring::from_section(&section, 100.);
+    assert_eq!(ring.centre, [0.1, 0.2, 0.3]);
+    assert_eq!(ring.across[0], [1., 0., 0.]);
+    assert_eq!(ring.reach[0], 0.05);
 }

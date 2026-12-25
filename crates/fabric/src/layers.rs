@@ -165,7 +165,9 @@ impl Layers {
         // The two dense u32 tables share a 16 MiB budget. Coarsening only increases
         // candidates. The same point/triangle distance test still decides each contact.
         let (width, wide) = grid(low, high);
-        let cell = |p: P| -> [usize; 3] { std::array::from_fn(|a| (((p[a] - low[a]) / width[a]).max(0.0) as usize).min(wide[a] - 1)) };
+        let cell = |p: P| -> [usize; 3] {
+            std::array::from_fn(|a| (((p[a] - low[a]) / width[a]).max(0.0) as usize).min(wide[a] - 1))
+        };
         let Room { cells, first, next, held, spans, found } = &mut self.room;
         cells.clear();
         cells.extend(x.iter().map(|p| match (0..3).all(|a| p[a] >= low[a] && p[a] <= high[a]) {
@@ -188,7 +190,8 @@ impl Layers {
         for (t, patch) in weave.patches.iter().enumerate() {
             let (p, of) = (patch.of.map(|v| x[v as usize]), patch.of);
             let centre: P = std::array::from_fn(|a| (p[0][a] + p[1][a] + p[2][a]) / 3.0);
-            let grown = p.map(|c| std::array::from_fn::<f32, 3, _>(|a| centre[a] + (1.0 + 3.0 * PAST) * (c[a] - centre[a])));
+            let grown =
+                p.map(|c| std::array::from_fn::<f32, 3, _>(|a| centre[a] + (1.0 + 3.0 * PAST) * (c[a] - centre[a])));
             let least: P = std::array::from_fn(|a| grown[0][a].min(grown[1][a]).min(grown[2][a]) - reach);
             let most: P = std::array::from_fn(|a| grown[0][a].max(grown[1][a]).max(grown[2][a]) + reach);
             if (0..3).any(|a| most[a] < low[a] || least[a] > high[a]) {
@@ -212,13 +215,20 @@ impl Layers {
             }
             let plane = Plane::of(p);
             let beside = |v: u32| of.contains(&v) || of.iter().any(|&o| weave.near.at(o as usize).contains(&v));
-            let along = |way: P, off: &[Four; 3]| off[0] * Four::all(way[0]) + off[1] * Four::all(way[1]) + off[2] * Four::all(way[2]);
+            let along = |way: P, off: &[Four; 3]| {
+                off[0] * Four::all(way[0]) + off[1] * Four::all(way[1]) + off[2] * Four::all(way[2])
+            };
             let (near, least) = (Four::all(reach), Four::all(-PAST));
             for &(a, b) in spans.iter() {
                 for four in (a..b).step_by(4) {
                     let off: [Four; 3] = std::array::from_fn(|k| all.four(k, four) - Four::all(plane.from[k]));
-                    let (high, one, two) = (along(plane.normal, &off), along(plane.by[0], &off), along(plane.by[1], &off));
-                    let mut kept = high.below(near) & (Four::ZERO - high).below(near) & least.below(Four::all(1.0) - one - two) & least.below(one) & least.below(two);
+                    let (high, one, two) =
+                        (along(plane.normal, &off), along(plane.by[0], &off), along(plane.by[1], &off));
+                    let mut kept = high.below(near)
+                        & (Four::ZERO - high).below(near)
+                        & least.below(Four::all(1.0) - one - two)
+                        & least.below(one)
+                        & least.below(two);
                     kept &= (1 << (b - four).min(4)) - 1;
                     if !moves {
                         kept &= Four::all(0.5).below(Four::of(all.awake[four..four + 4].try_into().unwrap()));
@@ -234,17 +244,31 @@ impl Layers {
                         let (high, one, two) = (dot(off, plane.normal), dot(off, plane.by[0]), dot(off, plane.by[1]));
                         let (share, normal) = ([1.0 - one - two, one, two], plane.normal);
                         let t = t as u32;
-                        let before = self.first.get(v as usize..v as usize + 2).map_or(&[][..], |f| &self.pairs[f[0] as usize..f[1] as usize]);
+                        let before = self
+                            .first
+                            .get(v as usize..v as usize + 2)
+                            .map_or(&[][..], |f| &self.pairs[f[0] as usize..f[1] as usize]);
                         let seen = before.iter().find(|n| n.patch == t).or_else(|| {
                             before.iter().find(|n| {
                                 let other = weave.patches[n.patch as usize].of;
-                                other.iter().any(|v| of.contains(v)) && dot(Plane::of(corners(n.patch)).normal, normal) > 0.0
+                                other.iter().any(|v| of.contains(v))
+                                    && dot(Plane::of(corners(n.patch)).normal, normal) > 0.0
                             })
                         });
-                        let (face, shear) = seen.map_or((if high >= 0.0 { 1.0 } else { -1.0 }, [0.0; 3]), |n| (n.face, n.shear));
+                        let (face, shear) =
+                            seen.map_or((if high >= 0.0 { 1.0 } else { -1.0 }, [0.0; 3]), |n| (n.face, n.shear));
                         let shear = sub(shear, scale(normal, dot(shear, normal)));
                         let on = share.iter().all(|s| *s >= -0.02) && high * face < meets;
-                        found.push(Near { point: v, patch: t, face, normal: scale(normal, face), share, was: scale(normal, high), shear, on });
+                        found.push(Near {
+                            point: v,
+                            patch: t,
+                            face,
+                            normal: scale(normal, face),
+                            share,
+                            was: scale(normal, high),
+                            shear,
+                            on,
+                        });
                     }
                 }
             }
@@ -262,11 +286,26 @@ impl Layers {
     }
 
     fn listed(&mut self, weave: &Weave, points: usize) {
-        let each = || self.pairs.iter().filter(|pair| pair.on).flat_map(|pair| {
-            let [a, b, c] = weave.patches[pair.patch as usize].of;
-            let touch = |by: f32| Touch { of: [a, b, c, pair.point], share: pair.share, normal: pair.normal, was: pair.was, shear: pair.shear, wide: weave.area[pair.point as usize], by };
-            [(pair.point, touch(1.0)), (a, touch(-pair.share[0])), (b, touch(-pair.share[1])), (c, touch(-pair.share[2]))]
-        });
+        let each = || {
+            self.pairs.iter().filter(|pair| pair.on).flat_map(|pair| {
+                let [a, b, c] = weave.patches[pair.patch as usize].of;
+                let touch = |by: f32| Touch {
+                    of: [a, b, c, pair.point],
+                    share: pair.share,
+                    normal: pair.normal,
+                    was: pair.was,
+                    shear: pair.shear,
+                    wide: weave.area[pair.point as usize],
+                    by,
+                };
+                [
+                    (pair.point, touch(1.0)),
+                    (a, touch(-pair.share[0])),
+                    (b, touch(-pair.share[1])),
+                    (c, touch(-pair.share[2])),
+                ]
+            })
+        };
         self.of.sort(points, each);
     }
 }

@@ -3,8 +3,8 @@
 
 use std::f64::consts::TAU;
 
-use tactile_cut::{Section, SIDES};
 use contour_math::{add, cross, dot, norm, scale, sub, unit, Vec3};
+use tactile_cut::{Section, SIDES};
 
 use crate::limb::Along;
 use crate::{opening, Mesh, Refused, Under};
@@ -58,14 +58,23 @@ impl Frame {
 }
 
 fn filled<T: Clone>(sides: [Option<T>; SIDES]) -> Option<[T; SIDES]> {
-    let near = |k: usize| (0..=SIDES / 2).find_map(|d| sides[(k + d) % SIDES].clone().or_else(|| sides[(k + SIDES - d) % SIDES].clone()));
+    let near = |k: usize| {
+        (0..=SIDES / 2).find_map(|d| sides[(k + d) % SIDES].clone().or_else(|| sides[(k + SIDES - d) % SIDES].clone()))
+    };
     let all: Vec<T> = (0..SIDES).map(near).collect::<Option<_>>()?;
     all.try_into().ok()
 }
 
 /// The sections of the limb from `top` to `end` along it: the surface under the piece where one lies there, the piece's
 /// own where the game draws its skin, each point weighted as the piece is there.
-pub(crate) fn read(along: &Along, mesh: &Mesh, triangles: &[[u32; 3]], under: &Under, (top, end): (f64, f64), metre: f64) -> Result<Vec<Section>, Refused> {
+pub(crate) fn read(
+    along: &Along,
+    mesh: &Mesh,
+    triangles: &[[u32; 3]],
+    under: &Under,
+    (top, end): (f64, f64),
+    metre: f64,
+) -> Result<Vec<Section>, Refused> {
     let (apart, grain) = (APART * metre, GRAIN * metre);
     let count = ((end - top) / apart).ceil().max(2.0) as usize;
     let cell = |s: f64| ((s - top) / apart).floor();
@@ -112,7 +121,12 @@ pub(crate) fn read(along: &Along, mesh: &Mesh, triangles: &[[u32; 3]], under: &U
                 false => own[k],
             };
             let from = filled(reach[k].map(|r| r.map(|(_, i)| &worn[k][i])))?;
-            Some(Section { centre: frame.centre, across: frame.across, reach: filled(lies)?, skin: from.map(|s| weighted(mesh, s)) })
+            Some(Section {
+                centre: frame.centre,
+                across: frame.across,
+                reach: filled(lies)?,
+                skin: from.map(|s| weighted(mesh, s)),
+            })
         })
         .collect();
     for k in 1..count {
@@ -162,13 +176,24 @@ fn frames(along: &Along, worn: &[Vec<Seen>], top: f64, apart: f64) -> Vec<Frame>
 }
 
 fn inward(skin: &[[Option<f64>; SIDES]], reach: &[[Option<(f64, usize)>; SIDES]], metre: f64) -> bool {
-    let depths = skin.iter().zip(reach).flat_map(|(s, r)| s.iter().zip(r)).filter_map(|(s, r)| Some(r.as_ref()?.0 - s.as_ref()?));
+    let depths = skin
+        .iter()
+        .zip(reach)
+        .flat_map(|(s, r)| s.iter().zip(r))
+        .filter_map(|(s, r)| Some(r.as_ref()?.0 - s.as_ref()?));
     let mut depths: Vec<f64> = depths.collect();
     depths.sort_by(f64::total_cmp);
     depths.get(depths.len() / 2).is_some_and(|&middle| middle >= -FLUSH * metre)
 }
 
-fn beneath(along: &Along, frames: &[Frame], reach: &[[Option<(f64, usize)>; SIDES]], under: &Under, (top, apart): (f64, f64), metre: f64) -> Vec<[Option<f64>; SIDES]> {
+fn beneath(
+    along: &Along,
+    frames: &[Frame],
+    reach: &[[Option<(f64, usize)>; SIDES]],
+    under: &Under,
+    (top, apart): (f64, f64),
+    metre: f64,
+) -> Vec<[Option<f64>; SIDES]> {
     let mut out = vec![[None::<f64>; SIDES]; frames.len()];
     let most = reach.iter().flatten().flatten().map(|r| r.0).fold(0.0, f64::max) + THROUGH * metre;
     for corners in under.surfaces.iter().copied().flatten() {

@@ -65,8 +65,15 @@ fn banded(found: &Found, tall: f64, first: usize, gravity: Vec3) -> Option<Bande
             }
         }
     }
-    let bands: Vec<Band> = bones.into_iter().enumerate().map(|(i, held)| Band { rest: (i as f64 + 0.5) * tall, bones: held.into_iter().collect() }).collect();
-    let carried = |s: &Section| Section { skin: s.skin.each_ref().map(|on| on.iter().map(|(slot, share)| (bone(slot), *share)).collect()), ..s.clone() };
+    let bands: Vec<Band> = bones
+        .into_iter()
+        .enumerate()
+        .map(|(i, held)| Band { rest: (i as f64 + 0.5) * tall, bones: held.into_iter().collect() })
+        .collect();
+    let carried = |s: &Section| Section {
+        skin: s.skin.each_ref().map(|on| on.iter().map(|(slot, share)| (bone(slot), *share)).collect()),
+        ..s.clone()
+    };
     let sections = found.sections.iter().map(carried).collect();
     let worn = vec![Worn { parts: u32::MAX, slots: read }];
     let cut = Cut { first, metre: found.metre, tall, apart: APART, sections, bands, worn, gravity };
@@ -93,7 +100,11 @@ pub fn cut(pulls: &[&Found], first: usize, room: Room, gravity: Vec3) -> Result<
         if run <= room.run && next - first <= room.palette {
             return Ok(made);
         }
-        short = if run > room.run { Refused::Room { needs: run, has: room.run } } else { Refused::Room { needs: next - first, has: room.palette } };
+        short = if run > room.run {
+            Refused::Room { needs: run, has: room.run }
+        } else {
+            Refused::Room { needs: next - first, has: room.palette }
+        };
         tall *= TALLER;
     }
 }

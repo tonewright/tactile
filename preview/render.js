@@ -1,0 +1,139 @@
+const $=id=>document.getElementById(id);
+function controls(sample,home,reset,view){
+  const hint=$("tip").textContent;
+  $("edge").onclick=()=>sample(true);$("patch").onclick=()=>sample(false);
+  $("reset").onclick=home;
+  $("force").oninput=e=>$("forceValue").textContent=e.target.value+" N";
+  $("friction").oninput=e=>$("gripValue").textContent=(+e.target.value).toFixed(1)+"×";
+  $("friction").onchange=$("fine").onchange=reset;
+  for(const id of ["heat","yarn"])$(id).onclick=()=>{
+    const heat=id==="heat";
+    $("heat").setAttribute("aria-pressed",heat);$("yarn").setAttribute("aria-pressed",!heat);
+    $("tip").textContent=heat?"Area change · teal at rest, amber to red under stretch":hint;
+    view(heat);
+  };
+}
+
+// WebGL consumes material coordinates and current vertices. It never advances the solver.
+function renderer(canvas,n,rows,pair=false) {
+  const gl=canvas.getContext("webgl2",{antialias:true,alpha:true});
+  if(!gl) throw Error("WebGL 2 is required");
+  const program=gl.createProgram();
+  function shader(kind,src) {
+    const s=gl.createShader(kind);gl.shaderSource(s,"#version 300 es\nprecision highp float;\n"+src);
+    gl.compileShader(s);
+    if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));
+    gl.attachShader(program,s);
+  }
+  shader(gl.VERTEX_SHADER,`
+    layout(location=0) in vec3 position;
+    layout(location=1) in vec3 normal;
+    layout(location=2) in vec3 material;
+    uniform vec2 scale;
+    uniform vec3 view; // orbit, pan x and pan z
+    uniform bool pair;
+    out vec3 norm,uv;
+    out float height;
+    void main(){
+      float c=cos(view.x),s=sin(view.x);
+      mat2 orbit=mat2(c,s,-s,c);
+      vec2 p=orbit*position.xy;
+      gl_Position=vec4((vec2(p.x,position.z)+view.yz)*scale,-p.y*3.,1.);
+      norm=vec3(orbit*normal.xy,normal.z); uv=material; height=length(position.xy)-.05;
+    }`);
+  shader(gl.FRAGMENT_SHADER,`
+    in vec3 norm,uv;
+    in float height;
+    uniform int mode;
+    uniform bool pair;
+    out vec4 pixel;
+    float rib(float x){
+      return cos(6.283185*x)*clamp(1.-fwidth(x),0.,1.);
+    }
+    void main(){
+      vec3 n=normalize(norm);
+      if(n.y<0.)n=-n;
+      vec3 light=normalize(vec3(-.72,.72,.44));
+      float side=max(0.,dot(n,light));
+      float sheen=pow(max(0.,dot(normalize(light+vec3(0,1,0)),n)),19.);
+      float rim=pow(1.-abs(n.y),3.);
+      vec3 base=(pair?vec3(.89,.715,.625):vec3(.69,.66,.61))*(.77+.27*side)+.04*sheen;
+      if(mode<0){pixel=vec4(base,1.);return;}
+      // Use rest coordinates for the stitch pattern so it travels with the cloth.
+      float stitch=.53*rib(uv.x*116.)+.32*rib(uv.y*138.+.16*sin(uv.x*364.425));
+      float fine=.22*rib(uv.x*232.+uv.y*126.);
+      float cuff=1.-smoothstep(.068,.072,uv.y);
+      float stripe=1.-smoothstep(.004,.006,abs(uv.y-.041));
+      float extension=clamp(uv.z-1.,0.,1.);
+      if(pair){
+        stitch=.56*rib(uv.x*128.)+.45*rib(uv.y*315.);
+        cuff=1.-smoothstep(.043,.047,uv.y);
+        stripe=0.;
+      }
+      vec3 dye=mix(vec3(.132,.149,.174),vec3(.054,.075,.085),cuff);
+      dye=mix(dye,vec3(.21,.60,.48),stripe);
+      vec3 yarn=dye*(.58+side*.88)+vec3(.093,.1,.11)*sheen+vec3(.105,.142,.135)*rim;
+      if(pair){
+        float gloss=pow(max(0.,dot(n,normalize(vec3(-.41,.94,.13)))),10.);
+        yarn=vec3(.084,.073,.103)*(.45+.8*side)+vec3(.14,.125,.134)*gloss+vec3(.19,.16,.15)*rim;
+        yarn*=1.-.4*cuff;
+      }
+      yarn+=vec3(.043)*(stitch+fine);
+      float transmission=(1.-cuff)*(.15+.45*extension)*(1.-.44*rim);
+      if(pair) transmission=(.08+.31*(1.-cuff)+.48*extension)*(1.-.85*rim);
+      vec3 color=mix(yarn,base,transmission);
+      if(!pair)color*=.85+.15*smoothstep(-.0006,.002,height);
+      if(mode==1){
+        float t=clamp((uv.z-1.)*2.6,0.,1.);
+        color=mix(vec3(.06,.32,.34),vec3(.97,.82,.39),smoothstep(0.,.65,t));
+        color=mix(color,vec3(.95,.24,.14),smoothstep(.62,1.,t))*(.78+.22*side);
+      }
+      pixel=pair&&mode==0?vec4(yarn,1.-transmission):vec4(color,1.);
+    }`);
+  gl.linkProgram(program);
+  if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+  gl.useProgram(program);gl.enable(gl.DEPTH_TEST);
+  const mode=gl.getUniformLocation(program,"mode"),scale=gl.getUniformLocation(program,"scale");
+  gl.uniform1i(gl.getUniformLocation(program,"pair"),+pair);
+  const orbit=gl.getUniformLocation(program,"view");
+  gl.uniform3f(orbit,0,0,.12);
+  if(pair) return fittedRenderer(gl,canvas,scale,mode,orbit);
+  const data=new Float32Array((n+1)*rows*9),ix=[];
+  for(let j=0;j<rows-1;j++)for(let i=0;i<n;i++){
+    const a=j*(n+1)+i,b=a+n+1;
+    ix.push(a,b,a+1,a+1,b,b+1);
+  }
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(ix),gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER,data.byteLength,gl.DYNAMIC_DRAW);
+  for(let i=0;i<3;i++){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,3,gl.FLOAT,false,36,i*12);}
+  const index=(j,i)=>3*(Math.min(rows-1,Math.max(0,j))*n+(i+n)%n);
+  function draw(p,view) {
+    for(let j=0,k=0;j<rows;j++)for(let i=0;i<=n;i++,k+=9){
+      const theta=i*2*Math.PI/n;
+      if(!p){
+        const x=Math.cos(theta),y=Math.sin(theta);
+        data[k]=x*.049;data[k+1]=y*.049;data[k+2]=.013-.266*j/(rows-1);
+        data[k+3]=x;data[k+4]=y;data[k+5]=0;
+        continue;
+      }
+      const a=index(j,i),l=index(j,i-1),r=index(j,i+1),t=index(j-1,i),b=index(j+1,i);
+      const x=p[r]-p[l],y=p[r+1]-p[l+1],z=p[r+2]-p[l+2];
+      const u=p[t]-p[b],v=p[t+1]-p[b+1],w=p[t+2]-p[b+2];
+      const nx=y*w-z*v,ny=z*u-x*w,nz=x*v-y*u;
+      const mag=Math.sqrt(nx*nx+ny*ny+nz*nz)||1;
+      data[k]=p[a];data[k+1]=p[a+1];data[k+2]=p[a+2];
+      data[k+3]=nx/mag;data[k+4]=ny/mag;data[k+5]=nz/mag;
+      data[k+6]=i/n;data[k+7]=j/(rows-1);
+      data[k+8]=mag/(.1*Math.sin(2*Math.PI/n)*.24/(rows-1)*(j===0||j===rows-1?1:2));
+    }
+    gl.uniform1i(mode,view);gl.bufferSubData(gl.ARRAY_BUFFER,0,data);
+    gl.drawElements(gl.TRIANGLES,ix.length,gl.UNSIGNED_SHORT,0);
+  }
+  return (points,heat,px)=>{
+    gl.viewport(0,0,canvas.width,canvas.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    gl.uniform2f(scale,2*px/canvas.clientWidth,2*px/canvas.clientHeight);
+    draw(null,-1);draw(points,+heat);
+  };
+}

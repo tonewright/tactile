@@ -25,7 +25,8 @@ pub struct Knit {
 }
 
 /// Knit as a stocking is.
-pub const KNIT: Knit = Knit { stretch: 0.5, link: 55.0, recover: 9.0, damp: 0.22, grip: 14.0, slip: 6.0, pitch: 0.002, hand: 2.5 };
+pub const KNIT: Knit =
+    Knit { stretch: 0.5, link: 55.0, recover: 9.0, damp: 0.22, grip: 14.0, slip: 6.0, pitch: 0.002, hand: 2.5 };
 
 impl Knit {
     /// The place nearest `to` a hand takes `band` to: never above where `rest` wears it, nor past what the bands below
@@ -59,9 +60,18 @@ struct Pinch {
 }
 
 impl Chain {
-    /// The bands standing where `rest` wears them.
+    /// The bands standing where `rest` wears them. Use a strictly increasing finite array in metres
+    /// with at least two bands. Pass the same array to every subsequent step and settle call.
     pub fn worn(rest: &[f64]) -> Chain {
-        Chain { at: rest.to_vec(), speed: vec![0.0; rest.len()], hand: rest.first().copied().unwrap_or_default(), before: rest.to_vec(), settled: true, left: false, pinch: None }
+        Chain {
+            at: rest.to_vec(),
+            speed: vec![0.0; rest.len()],
+            hand: rest.first().copied().unwrap_or_default(),
+            before: rest.to_vec(),
+            settled: true,
+            left: false,
+            pinch: None,
+        }
     }
 
     /// The bands' places.
@@ -93,7 +103,8 @@ impl Chain {
 
     /// Whether a push of `pull` along the limb, or a hand asked to be at `to`, moves it.
     pub fn wakes(&self, knit: &Knit, to: f64, pull: f64) -> bool {
-        !self.lies(to) && (!self.settled || self.pinch.is_some() || (to - self.hand).abs() > STILL || pull.abs() > knit.grip)
+        !self.lies(to)
+            && (!self.settled || self.pinch.is_some() || (to - self.hand).abs() > STILL || pull.abs() > knit.grip)
     }
 
     fn lies(&self, to: f64) -> bool {
@@ -140,7 +151,8 @@ impl Chain {
         self.before.copy_from_slice(&self.at);
         for (i, &worn) in rest.iter().enumerate() {
             let off = self.at[i] - worn;
-            let speed = (self.speed[i] + h * (pull - turn * turn * off)) / (1.0 + 2.0 * knit.damp * turn * h + (turn * h).powi(2));
+            let speed = (self.speed[i] + h * (pull - turn * turn * off))
+                / (1.0 + 2.0 * knit.damp * turn * h + (turn * h).powi(2));
             let home = !held && off.abs() < STILL && self.speed[i].abs() < 2e-2 && pull.abs() < knit.grip;
             self.at[i] = if home { worn } else { self.before[i] + speed * h };
         }

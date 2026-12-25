@@ -14,7 +14,13 @@ const NEAR: f64 = 0.15;
 
 /// How far along its limb the rim nearest the start of a piece lying from `least` to `end` is; none where no rim near
 /// it goes round the limb.
-pub(crate) fn top(along: &Along, places: &[Vec3], triangles: &[[u32; 3]], (least, end): (f64, f64), metre: f64) -> Option<f64> {
+pub(crate) fn top(
+    along: &Along,
+    places: &[Vec3],
+    triangles: &[[u32; 3]],
+    (least, end): (f64, f64),
+    metre: f64,
+) -> Option<f64> {
     let mut one: HashMap<[i64; 3], usize> = HashMap::new();
     let mut at: Vec<Vec3> = Vec::new();
     let mut corner = |v: u32| {

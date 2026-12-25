@@ -11,8 +11,8 @@ mod section;
 
 use std::collections::BTreeSet;
 
-use tactile_cut::Section;
 use contour_math::{dot, sub, Vec3};
+use tactile_cut::Section;
 
 pub use bands::{cut, Banded, Room};
 use limb::{Along, Tree};
@@ -115,10 +115,14 @@ pub struct Found {
 
 impl Found {
     /// Travel along the fitted limb in metres, before band spacing limits.
-    pub fn length(&self) -> f64 { self.length }
+    pub fn length(&self) -> f64 {
+        self.length
+    }
 
     /// Surface samples in input coordinates. Skin indices refer to input palette slots.
-    pub fn sections(&self) -> &[Section] { &self.sections }
+    pub fn sections(&self) -> &[Section] {
+        &self.sections
+    }
 
     /// Source vertex and signed distance from the opening in metres.
     pub fn distances(&self) -> impl Iterator<Item = (u32, f64)> + '_ {
@@ -138,7 +142,17 @@ const COUNTS: f64 = 0.02;
 
 /// The piece `triangles` draws of `mesh`, found along the limb `figure` wears it on; `under` is asked only for a piece
 /// that lies round one, as reading what lies there is most of the time a mod takes.
-pub fn find<'u>(figure: &Figure, mesh: &Mesh, triangles: &[[u32; 3]], under: impl FnOnce() -> Under<'u>, asked: Asked) -> Result<Found, Refused> {
+///
+/// Supply finite, aligned rest positions and weights, in-range triangle indices and a finite positive
+/// number of units per metre. Every mapped bone and parent must index the same acyclic rig. This
+/// kernel assumes validated arrays and can panic on invalid indices. A refusal describes fit only.
+pub fn find<'u>(
+    figure: &Figure,
+    mesh: &Mesh,
+    triangles: &[[u32; 3]],
+    under: impl FnOnce() -> Under<'u>,
+    asked: Asked,
+) -> Result<Found, Refused> {
     let tree = Tree::new(figure.bones);
     let used: BTreeSet<u32> = triangles.iter().flatten().copied().collect();
     let bone = |slot: usize| mesh.bones.get(slot).copied().flatten();
@@ -213,7 +227,12 @@ fn sided(figure: &Figure, limbs: &[usize], side: Option<Side>) -> Result<usize, 
         (_, None) => Err(Refused::Pair),
         (_, Some(side)) => {
             let sign = if side == Side::Left { 1.0 } else { -1.0 };
-            limbs.iter().copied().max_by(|&a, &b| (sign * left(a)).total_cmp(&(sign * left(b)))).filter(|&l| sign * left(l) > 0.0).ok_or(Refused::NoSide)
+            limbs
+                .iter()
+                .copied()
+                .max_by(|&a, &b| (sign * left(a)).total_cmp(&(sign * left(b))))
+                .filter(|&l| sign * left(l) > 0.0)
+                .ok_or(Refused::NoSide)
         }
     }
 }
@@ -224,7 +243,9 @@ mod tests;
 /// The limb containing a skeleton joint, in order from trunk towards extremity.
 /// Use this to validate a rig independently of a garment. Parents must form a forest.
 pub fn limb_path(bones: &[Bone], joint: usize) -> Option<Vec<usize>> {
-    if joint >= bones.len() { return None; }
+    if joint >= bones.len() {
+        return None;
+    }
     let tree = Tree::new(bones);
     tree.limb(joint).map(|first| tree.path(first))
 }

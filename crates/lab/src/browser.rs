@@ -20,11 +20,7 @@ fn scene<T>(f: impl FnOnce(&mut Scene) -> T) -> T {
 
 #[no_mangle]
 pub extern "C" fn reset(fine: bool, grip: f32) {
-    SCENE.set(Some(Scene {
-        garment: sleeve(fine, grip),
-        points: Vec::with_capacity(N * ROWS),
-        travel: 0.,
-    }));
+    SCENE.set(Some(Scene { garment: sleeve(fine, grip), points: Vec::with_capacity(N * ROWS), travel: 0. }));
 }
 #[no_mangle]
 pub extern "C" fn around() -> usize {
@@ -65,4 +61,29 @@ pub extern "C" fn positions() -> *const [f32; 3] {
         s.points.extend(s.garment.lies().iter().map(|p| p.at));
         s.points.as_ptr()
     })
+}
+
+thread_local! {
+    static INPUT: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+}
+
+// The view writes only between reserve and fit. No Rust borrow crosses that interval.
+#[no_mangle]
+pub extern "C" fn reserve(count: usize) -> *mut u32 {
+    if count > 3_000_000 {
+        return std::ptr::null_mut();
+    }
+    INPUT.with_borrow_mut(|v| {
+        v.resize(count, 0);
+        v.as_mut_ptr()
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn fit(fine: bool, grip: f32) -> bool {
+    let Some(garment) = INPUT.with_borrow(|w| specimen::from_words(w, fine, grip)) else {
+        return false;
+    };
+    SCENE.set(Some(Scene { garment, points: Vec::new(), travel: 0. }));
+    true
 }

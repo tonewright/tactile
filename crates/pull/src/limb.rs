@@ -52,9 +52,16 @@ impl<'a> Tree<'a> {
             let line: Vec<Vec3> = std::iter::once(b).chain(tree.down(main)).map(|x| bones[x].joint).collect();
             let aside = |c: usize| {
                 let tip = tree.down(c).last().map_or(bones[c].joint, |t| bones[t].joint);
-                line.windows(2).map(|w| norm(sub(tip, contour_math::on_segment(w[0], w[1], tip)))).fold(f64::INFINITY, f64::min)
+                line.windows(2)
+                    .map(|w| norm(sub(tip, contour_math::on_segment(w[0], w[1], tip))))
+                    .fold(f64::INFINITY, f64::min)
             };
-            let branch = |&c: &usize| c != main && tree.toward(b, c) >= LONG * tall && tree.reach[c] >= BENT * LONG * tall && aside(c) >= ASIDE * tall;
+            let branch = |&c: &usize| {
+                c != main
+                    && tree.toward(b, c) >= LONG * tall
+                    && tree.reach[c] >= BENT * LONG * tall
+                    && aside(c) >= ASIDE * tall
+            };
             if tree.toward(b, main) >= LONG * tall && tree.below[b].iter().any(branch) {
                 let up: Vec<usize> = tree.up(b).collect();
                 up.into_iter().for_each(|a| tree.trunk[a] = true);

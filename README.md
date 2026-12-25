@@ -1,0 +1,79 @@
+# Tactile
+
+Tactile fits a piece of fabric to a limb and simulates what happens when you take hold of it. It exposes
+numeric Rust APIs for authoring tools, games and offline processing. The first supported shape is a fitted
+tube with an opening, such as a stocking or sleeve. Materials, host graphics and file formats are independent.
+
+## Try it
+
+Use the pinned Rust toolchain, Python 3 and Git read access to [Contour](https://github.com/tonewright/contour).
+
+```sh
+rustup target add wasm32-unknown-unknown --toolchain 1.95.0
+python preview/build.py
+```
+
+Open `target/Tactile.html` in a WebGL 2 browser. It works offline. Grab the edge to gather the cuff, or pull
+outward near a silhouette and let go. Compare the same motion with different grip and pressure. **Stretch**
+shows local area change. **Solver** measures the WebAssembly step alone. The readout retains the last
+active frame while the simulation sleeps.
+
+The [lab](preview/README.md) runs the same Rust knit implementation as a native caller. It includes a
+synthetic specimen, a local-only fitted mesh option and a [native benchmark](crates/lab/examples/measure.rs).
+
+## Integrate
+
+| Crate | Input and output |
+| --- | --- |
+| [tactile-pull](crates/pull) | Finds a limb and opening from weighted geometry, exposes measured sections and fits bands to a slot budget. See the [synthetic rig example](crates/pull/tests/fitted.rs). |
+| [tactile-cut](crates/cut) | Shares section and band data, including the cut digest. |
+| [tactile-touch](crates/touch) | Projects a pointer displacement through a camera and defines the default pinch force and reach. |
+| [tactile-chain](crates/chain) | Moves a small ordered set of bands along a limb with friction and recovery. Use when a host only poses bones. |
+| [tactile-fabric](crates/fabric) | Simulates stretch, bend, grip and fold contact on a knit grid. Returns each input vertex's position and rotation. |
+| [union-find](crates/union-find) | Groups connected vertices with a stable representative. |
+
+A consumer can start with measured rings and omit the rig and band path entirely. Convert lengths to metres
+once. Supply finite rest positions, indexed triangles, fitted rings ordered from the opening down and a unit
+gravity direction. See [the working constructor](crates/lab/src/lib.rs). Retain one garment per piece.
+
+```rust
+use tactile_fabric::{Garment, LIVE};
+use tactile_touch::{PINCH, PINCH_REACH};
+
+fn pull(g: &mut Garment, vertex: usize, mut travel: f32) -> f32 {
+    if g.pinch(vertex, PINCH, PINCH_REACH) {
+        for _ in 0..30 {
+            g.drag([0.001, 0.0, 0.0]); // displacement since the last step, in metres
+            g.step(travel, 1.0 / 60.0, LIVE);
+        }
+        travel = g.let_go().unwrap_or(travel);
+        g.step(travel, 1.0 / 60.0, LIVE);
+    }
+    travel
+}
+```
+
+Keep stepping with the returned edge travel while `moving() > 0`. Consume `lies()` after the step on each
+displayed frame. Wake on new input even when the last step slept. A host owns picking, frame scheduling,
+bindings and persistence. It must clear a held point when the surface identity changes.
+
+## Check a change
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
+cargo doc --locked --workspace --no-deps
+cargo run --release --locked -p tactile-lab --example measure
+```
+
+The pinned Contour revision supplies the vector and lane operations. No renderer is required by the
+library. [Design and next steps](DECISIONS.md) cover the solver boundaries, performance and the work
+remaining for fine sheer cloth and persistent tearing.
+
+## Origin
+
+Extracted under GPL-3.0-or-later from [Overtone at 2249de9e7](https://github.com/tonewright/overtone/tree/2249de9e7248b72bdc17c29d3e87e8781e1b1e90).
+The palette and retained release work comes from Overtone commits `31ea48fda` and `f6ade0219`.
+Historical references to FABRIC-FOLDS, PULLED-PIECES and TOUCHED-BY-POINTER in the sources refer to
+that repository's docs. See [LICENSE](LICENSE).

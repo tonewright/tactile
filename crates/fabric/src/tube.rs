@@ -103,16 +103,22 @@ impl Tube {
 
     fn under(&self, mine: &[&Over], turn: f32, of: [u32; 3]) -> Under {
         let from = |t: f32| (t - turn + 0.5).rem_euclid(1.0) - 0.5;
-        let (row, col) = ((self.end - self.edge.iter().sum::<f32>() / self.round() as f32) / (self.rows - 1) as f32, 1.0 / self.round() as f32);
+        let (row, col) = (
+            (self.end - self.edge.iter().sum::<f32>() / self.round() as f32) / (self.rows - 1) as f32,
+            1.0 / self.round() as f32,
+        );
         let (mut low, mut high) = ([f32::MAX; 2], [f32::MIN; 2]);
         for on in mine {
             let at = [on.down, from(on.turn)];
             (0..2).for_each(|a| (low[a], high[a]) = (low[a].min(at[a]), high[a].max(at[a])));
         }
-        let mut under: Vec<u32> = (0..self.rows * self.round()).filter(|&v| {
-            let (down, t) = self.place(v / self.round(), v % self.round());
-            (low[0] - row..=high[0] + row).contains(&down) && (low[1] - col..=high[1] + col).contains(&from(t))
-        }).map(|v| v as u32).collect();
+        let mut under: Vec<u32> = (0..self.rows * self.round())
+            .filter(|&v| {
+                let (down, t) = self.place(v / self.round(), v % self.round());
+                (low[0] - row..=high[0] + row).contains(&down) && (low[1] - col..=high[1] + col).contains(&from(t))
+            })
+            .map(|v| v as u32)
+            .collect();
         under.extend(of);
         (of, under)
     }
@@ -121,7 +127,8 @@ impl Tube {
     fn on(&self, down: f32, turn: f32) -> ([u32; 3], [f32; 3]) {
         let n = self.round() as f32;
         let edge = self.edge(turn);
-        let high = ((down - edge) / (self.end - edge) * (self.rows - 1) as f32).clamp(0.0, (self.rows - 1) as f32 - 1e-3);
+        let high =
+            ((down - edge) / (self.end - edge) * (self.rows - 1) as f32).clamp(0.0, (self.rows - 1) as f32 - 1e-3);
         let (row, k) = (high as usize, (turn * n) as usize);
         let least = |share: &[f32; 3]| share[0].min(share[1]).min(share[2]);
         let found = [k + self.round() - 1, k, k + 1].into_iter().flat_map(|k| self.strip(row, k)).map(|of| {
@@ -131,7 +138,10 @@ impl Tube {
                 [x - n * (x / n).round(), r as f32 - high]
             });
             let turns = |a: [f32; 2], b: [f32; 2]| a[0] * b[1] - a[1] * b[0];
-            let all = turns([flat[1][0] - flat[0][0], flat[1][1] - flat[0][1]], [flat[2][0] - flat[0][0], flat[2][1] - flat[0][1]]);
+            let all = turns(
+                [flat[1][0] - flat[0][0], flat[1][1] - flat[0][1]],
+                [flat[2][0] - flat[0][0], flat[2][1] - flat[0][1]],
+            );
             (of, [turns(flat[1], flat[2]) / all, turns(flat[2], flat[0]) / all, turns(flat[0], flat[1]) / all])
         });
         found.max_by(|a, b| least(&a.1).total_cmp(&least(&b.1))).unwrap_or(([0; 3], [1.0, 0.0, 0.0]))
@@ -181,10 +191,13 @@ impl Ride {
         if self.under > 0 {
             return sewn[self.under as usize].0;
         }
-        let mixed = |way: usize| (0..3).fold([0.0; 3], |sum, c| add(sum, scale(ways[self.of[c] as usize][way], self.share[c])));
+        let mixed =
+            |way: usize| (0..3).fold([0.0; 3], |sum, c| add(sum, scale(ways[self.of[c] as usize][way], self.share[c])));
         let out = unit(mixed(0)).unwrap_or([0.0, 0.0, 1.0]);
         let along = mixed(1);
-        let along = unit(sub(along, scale(out, dot(along, out)))).or_else(|| unit(cross(out, [1.0, 0.0, 0.0]))).unwrap_or([0.0, 1.0, 0.0]);
+        let along = unit(sub(along, scale(out, dot(along, out))))
+            .or_else(|| unit(cross(out, [1.0, 0.0, 0.0])))
+            .unwrap_or([0.0, 1.0, 0.0]);
         [out, along, cross(out, along)]
     }
 
@@ -215,17 +228,25 @@ impl Garment {
     /// where no piece of it goes round the limb. Invalid indices, nonfinite geometry, an unusable
     /// pitch or a grid over 262,144 points also return None.
     pub fn new(places: &[P], triangles: &[[u32; 3]], limb: Limb, knit: Knit, grain: Grain, down: P) -> Option<Garment> {
-        if !knit.valid() || grain.round < 3 || grain.round > MAX_POINTS / 4 || !grain.row.is_finite() || grain.row <= 0.
+        if !knit.valid()
+            || grain.round < 3
+            || grain.round > MAX_POINTS / 4
+            || !grain.row.is_finite()
+            || grain.row <= 0.
             || !places.iter().flatten().chain(&down).all(|x| x.is_finite())
-            || triangles.iter().flatten().any(|&v| v as usize >= places.len()) {
+            || triangles.iter().flatten().any(|&v| v as usize >= places.len())
+        {
             return None;
         }
         let mut hint = 0;
-        let over: Vec<_> = places.iter().map(|&p| {
-            let on = limb.over(p, hint);
-            hint = on.ring;
-            on
-        }).collect();
+        let over: Vec<_> = places
+            .iter()
+            .map(|&p| {
+                let on = limb.over(p, hint);
+                hint = on.ring;
+                on
+            })
+            .collect();
         let piece = pieces(places.len(), triangles);
         let mut round = BTreeMap::<u32, u32>::new();
         for (on, piece) in over.iter().zip(&piece) {
@@ -249,15 +270,24 @@ impl Garment {
             return None;
         }
         let n = grain.round;
-        let edge: Vec<f32> = (0..n).map(|k| (0..n).map(|d| edge[(k + d) % n]).find(|e| *e < f32::MAX).unwrap_or_default().max(0.0)).collect();
-        let edge: Vec<f32> = (0..n).map(|k| (0.5 * edge[k] + 0.25 * (edge[(k + 1) % n] + edge[(k + n - 1) % n])).min(edge[k])).collect();
+        let edge: Vec<f32> = (0..n)
+            .map(|k| (0..n).map(|d| edge[(k + d) % n]).find(|e| *e < f32::MAX).unwrap_or_default().max(0.0))
+            .collect();
+        let edge: Vec<f32> =
+            (0..n).map(|k| (0.5 * edge[k] + 0.25 * (edge[(k + 1) % n] + edge[(k + n - 1) % n])).min(edge[k])).collect();
         let end = limb.long() - 0.005;
         let rows = ((end - edge.iter().sum::<f32>() / n as f32) / grain.row).ceil().max(4.0) as usize;
         let reach = end - edge.iter().fold(0.0, |a: f32, b| a.max(*b)) - grain.row;
-        if rows.checked_mul(n)? > MAX_POINTS || !reach.is_finite() || reach <= 0.0 { return None; }
+        if rows.checked_mul(n)? > MAX_POINTS || !reach.is_finite() || reach <= 0.0 {
+            return None;
+        }
         let tube = Tube { edge, end, rows };
-        let worn: Vec<P> = (0..rows * n).map(|v| tube.place(v / n, v % n)).map(|(down, turn)| limb.skin(down, turn)).collect();
-        let patches: Vec<[u32; 3]> = (0..rows - 1).flat_map(|row| (0..n).map(move |k| (row, k))).flat_map(|(row, k)| tube.strip(row, k)).collect();
+        let worn: Vec<P> =
+            (0..rows * n).map(|v| tube.place(v / n, v % n)).map(|(down, turn)| limb.skin(down, turn)).collect();
+        let patches: Vec<[u32; 3]> = (0..rows - 1)
+            .flat_map(|row| (0..n).map(move |k| (row, k)))
+            .flat_map(|(row, k)| tube.strip(row, k))
+            .collect();
         let weave = Weave::new(worn, &patches, &limb, &knit);
         let mut out = Vec::new();
         ways(&weave, &weave.worn, &mut out);
@@ -269,7 +299,9 @@ impl Garment {
             }
         }
         let mut mine = BTreeMap::<u32, Vec<&Over>>::new();
-        (0..places.len()).filter(|&v| nearest.contains_key(&piece[v])).for_each(|v| mine.entry(piece[v]).or_default().push(&over[v]));
+        (0..places.len())
+            .filter(|&v| nearest.contains_key(&piece[v]))
+            .for_each(|v| mine.entry(piece[v]).or_default().push(&over[v]));
         let mut under = vec![([0; 3], Vec::new())];
         let mut riding = BTreeMap::new();
         for (&one, &near) in &nearest {
@@ -277,21 +309,43 @@ impl Garment {
             riding.insert(one, under.len() as u32);
             under.push(tube.under(&mine[&one], over[near].turn, of));
         }
-        let sweep = (0..rows * n).map(|v| tube.place(v / n, v % n).1).map(|turn| [tube.edge(turn), tube.end - tube.edge(turn)]).collect();
-        let hand = Hand { held: (0..rows * n).map(|v| v < n).collect(), sweep, gather: (knit.thick / grain.row).min(1.0) };
+        let sweep = (0..rows * n)
+            .map(|v| tube.place(v / n, v % n).1)
+            .map(|turn| [tube.edge(turn), tube.end - tube.edge(turn)])
+            .collect();
+        let hand =
+            Hand { held: (0..rows * n).map(|v| v < n).collect(), sweep, gather: (knit.thick / grain.row).min(1.0) };
         let cloth = Cloth::new(&weave, &limb, &knit, (hand, (rows - 1) * n), down);
         let sewn: Vec<Sewn> = under.iter().map(|under| upright((&limb, &cloth), &weave.worn, under)).collect();
         let rides = (0..places.len()).map(|v| {
             let on = &over[nearest.get(&piece[v]).copied().unwrap_or(v)];
             let (of, share) = tube.on(on.down, on.turn);
-            let mut ride = Ride { of, share, under: riding.get(&piece[v]).copied().unwrap_or(0), off: [0.0; 3], rest: [[0.0; 3]; 3] };
+            let mut ride = Ride {
+                of,
+                share,
+                under: riding.get(&piece[v]).copied().unwrap_or(0),
+                off: [0.0; 3],
+                rest: [[0.0; 3]; 3],
+            };
             ride.rest = ride.frame(&out, &sewn);
             let off = sub(places[v], ride.place(&weave.worn, &out, &sewn));
             ride.off = ride.rest.map(|axis| dot(axis, off));
             ride
         });
         let rides = rides.collect();
-        Some(Garment { limb, knit, weave, worn: cloth.clone(), cloth, rides, under, sewn, ways: out, lain: Vec::new(), reach })
+        Some(Garment {
+            limb,
+            knit,
+            weave,
+            worn: cloth.clone(),
+            cloth,
+            rides,
+            under,
+            sewn,
+            ways: out,
+            lain: Vec::new(),
+            reach,
+        })
     }
 
     /// Worn again, and still.
@@ -302,14 +356,18 @@ impl Garment {
     /// Invalid durations and empty effort leave pending input intact.
     /// `seconds` on, the hand `travel` metres down the limb from where the garment was worn.
     pub fn step(&mut self, travel: f32, seconds: f32, effort: Effort) {
-        if seconds <= 0. || !seconds.is_finite() || !travel.is_finite() || effort.steps == 0 || effort.sweeps == 0 { return; }
+        if seconds <= 0. || !seconds.is_finite() || !travel.is_finite() || effort.steps == 0 || effort.sweeps == 0 {
+            return;
+        }
         self.cloth.step((&self.weave, &self.limb, &self.knit), travel, seconds, effort);
     }
 
     /// Fingers taking the fabric round its own point `place` with a press of `force` newtons, `reach` metres about it:
     /// they hold twice what the knit's friction on skin gives of that press. Whether they took any.
     pub fn pinch(&mut self, place: usize, force: f32, reach: f32) -> bool {
-        if !reach.is_finite() || !force.is_finite() || reach <= 0. || force <= 0. { return false; }
+        if !reach.is_finite() || !force.is_finite() || reach <= 0. || force <= 0. {
+            return false;
+        }
         let Some(one) = self.rides.get(place) else { return false };
         let centre = (0..3).fold([0.0; 3], |sum, c| add(sum, scale(self.weave.worn[one.of[c] as usize], one.share[c])));
         let holds = 2.0 * self.knit.grip * force;
@@ -343,7 +401,8 @@ impl Garment {
         lain.par_iter_mut().zip(rides.par_iter()).with_min_len(1024).for_each(|(lies, one)| {
             let now = one.frame(out, sewn);
             let off = (0..3).fold([0.0; 3], |sum, c| add(sum, scale(now[c], one.off[c])));
-            let turn = std::array::from_fn(|a| std::array::from_fn(|b| (0..3).map(|c| now[c][a] * one.rest[c][b]).sum()));
+            let turn =
+                std::array::from_fn(|a| std::array::from_fn(|b| (0..3).map(|c| now[c][a] * one.rest[c][b]).sum()));
             *lies = Lies { at: lifted((limb, weave, cloth), add(one.place(at, out, sewn), off), one), turn };
         });
         lain
@@ -352,7 +411,9 @@ impl Garment {
     /// The most its fabric is stretched, round and along, as a share of its length off the limb.
     pub fn strain(&self) -> f32 {
         let at = self.cloth.at();
-        let way = |of: [u32; 3], by: [f32; 3]| norm(std::array::from_fn(|a| (0..3).map(|c| at[of[c] as usize][a] * by[c]).sum()));
+        let way = |of: [u32; 3], by: [f32; 3]| {
+            norm(std::array::from_fn(|a| (0..3).map(|c| at[of[c] as usize][a] * by[c]).sum()))
+        };
         self.weave.patches.iter().flat_map(|p| [way(p.of, p.round), way(p.of, p.along)]).fold(0.0, f32::max) - 1.0
     }
 }

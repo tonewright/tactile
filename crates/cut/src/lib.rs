@@ -95,13 +95,18 @@ impl Cut {
         [*metre, *tall, *apart].into_iter().chain(*gravity).for_each(&mut number);
         for Section { centre, across, reach, skin } in sections {
             centre.iter().chain(across.iter().flatten()).chain(reach).copied().for_each(&mut number);
-            skin.iter().for_each(|on| on.iter().flat_map(|&(bone, share)| [bone as f64, share]).chain([f64::NAN]).for_each(&mut number));
+            skin.iter().for_each(|on| {
+                on.iter().flat_map(|&(bone, share)| [bone as f64, share]).chain([f64::NAN]).for_each(&mut number)
+            });
         }
         for Band { rest, bones } in bands {
             std::iter::once(*rest).chain(bones.iter().map(|&b| b as f64)).chain([f64::NAN]).for_each(&mut number);
         }
         for Worn { parts, slots } in worn {
-            std::iter::once(f64::from(*parts)).chain(slots.iter().map(|&s| s as f64)).chain([f64::NAN]).for_each(&mut number);
+            std::iter::once(f64::from(*parts))
+                .chain(slots.iter().map(|&s| s as f64))
+                .chain([f64::NAN])
+                .for_each(&mut number);
         }
         digest.write_usize(*first);
     }

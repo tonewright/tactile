@@ -11,11 +11,7 @@ pub fn sleeve(fine: bool, grip: f32) -> Garment {
     let places: Vec<_> = (0..N * ROWS)
         .map(|i| {
             let (s, c) = (std::f32::consts::TAU * (i % N) as f32 / N as f32).sin_cos();
-            [
-                RADIUS * c,
-                RADIUS * s,
-                -LENGTH * (i / N) as f32 / (ROWS - 1) as f32,
-            ]
+            [RADIUS * c, RADIUS * s, -LENGTH * (i / N) as f32 / (ROWS - 1) as f32]
         })
         .collect();
     let triangles: Vec<_> = (0..N * (ROWS - 1))
@@ -32,19 +28,8 @@ pub fn sleeve(fine: bool, grip: f32) -> Garment {
             reach: vec![RADIUS; 16],
         })
         .collect();
-    let limb = Limb::new(
-        rings,
-        triangles.iter().map(|t| t.map(|v| places[v as usize])),
-    )
-    .unwrap();
-    let grain = if fine {
-        tactile_fabric::FOLDS
-    } else {
-        Grain {
-            round: 32,
-            row: 0.009,
-        }
-    };
+    let limb = Limb::new(rings, triangles.iter().map(|t| t.map(|v| places[v as usize]))).unwrap();
+    let grain = if fine { tactile_fabric::FOLDS } else { Grain { round: 32, row: 0.009 } };
     let mut knit = STOCKING;
     knit.grip *= grip;
     knit.slip *= grip;
@@ -53,3 +38,4 @@ pub fn sleeve(fine: bool, grip: f32) -> Garment {
 
 #[cfg(target_arch = "wasm32")]
 mod browser;
+pub mod specimen;

@@ -1,0 +1,227 @@
+// Optional local lab. The two sides have independent solver state and share a single depth buffer.
+function fittedRenderer(gl,canvas,scale,mode,orbit){
+  function put(points,indices,coord){
+    const vao=gl.createVertexArray();gl.bindVertexArray(vao);
+    const vbo=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,vbo);
+    const data=new Float32Array(points.length*3);
+    const baseArea=new Float32Array(points.length/3);
+    gl.bufferData(gl.ARRAY_BUFFER,data.byteLength,gl.DYNAMIC_DRAW);
+    for(let i=0;i<3;i++){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,3,gl.FLOAT,false,36,i*12);}
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);
+    // Area-weighted normals and the area change relative to the authored surface.
+    function update(p,initial=false){
+      for(let v=0,i=0;v<p.length;v+=3,i+=9){
+        data[i]=p[v];data[i+1]=p[v+1];data[i+2]=p[v+2];
+        data[i+3]=data[i+4]=data[i+5]=data[i+8]=0;
+        if(initial&&coord){data[i+6]=coord[v/3*2];data[i+7]=coord[v/3*2+1];}
+      }
+      for(let i=0;i<indices.length;i+=3){
+        const a=indices[i]*3,b=indices[i+1]*3,c=indices[i+2]*3;
+        const x=p[b]-p[a],y=p[b+1]-p[a+1],z=p[b+2]-p[a+2];
+        const u=p[c]-p[a],v=p[c+1]-p[a+1],w=p[c+2]-p[a+2];
+        const nx=y*w-z*v,ny=z*u-x*w,nz=x*v-y*u;
+        const area=Math.sqrt(nx*nx+ny*ny+nz*nz);
+        for(let j=i;j<i+3;j++){
+          const k=indices[j]*9;
+          data[k+3]+=nx;data[k+4]+=ny;data[k+5]+=nz;data[k+8]+=area;
+        }
+      }
+      for(let i=0,k=0;i<data.length;i+=9,k++){
+        const d=1/(Math.sqrt(data[i+3]**2+data[i+4]**2+data[i+5]**2)||1);
+        data[i+3]*=d;data[i+4]*=d;data[i+5]*=d;
+        if(initial)baseArea[k]=data[i+8];
+        data[i+8]=data[i+8]/(baseArea[k]||1);
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER,vbo);gl.bufferSubData(gl.ARRAY_BUFFER,0,data);
+    }
+    update(points,true);
+    return {update,draw(view){
+      gl.uniform1i(mode,view);gl.bindVertexArray(vao);
+      gl.drawElements(gl.TRIANGLES,indices.length,gl.UNSIGNED_INT,0);
+    }};
+  }
+  function frame(parts,heat,px,view){
+    gl.viewport(0,0,canvas.width,canvas.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    gl.uniform2f(scale,2*px/canvas.clientWidth,2*px/canvas.clientHeight);
+    gl.uniform3fv(orbit,view);
+    for(const p of parts)p.support.draw(-1);
+    // Keep only the nearest cloth layer. Otherwise the far wall shows through
+    // the lifted patch and the opacity depends on triangle order.
+    gl.colorMask(false,false,false,false);
+    for(const p of parts)p.cloth.draw(+heat);
+    gl.colorMask(true,true,true,true);
+    gl.depthFunc(gl.EQUAL);
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+    for(const p of parts)p.cloth.draw(+heat);
+    gl.disable(gl.BLEND);
+    gl.depthFunc(gl.LESS);
+  }
+  return {put,frame};
+}
+
+function specimen(bytes,sim,renderer){
+  const [nv,nt,nr,sides]=new Uint32Array(bytes.buffer,0,4);
+  const input=sim.reserve(bytes.length/4);
+  if(!input)throw Error("Specimen exceeds the lab limit");
+  new Uint8Array(sim.memory.buffer,input,bytes.length).set(bytes);
+  const positions=new Float32Array(bytes.buffer,28,nv*3);
+  const triangles=new Uint32Array(bytes.buffer,28+nv*12,nt*3);
+  const rings=new Float32Array(bytes.buffer,28+12*(nv+nt));
+  const ring=i=>i*(9+sides);
+  // Offset the actual rest surface toward the fitted axis. The low-resolution
+  // collision envelope can cross the rendered fabric at the knee.
+  const skin=positions.slice();
+  const limits=[Infinity,-Infinity],uv=new Float32Array(nv*2);
+  for(let i=2;i<positions.length;i+=3){
+    limits[0]=Math.min(limits[0],positions[i]);limits[1]=Math.max(limits[1],positions[i]);
+  }
+  const low=rings[ring(nr-1)+2],high=rings[2];
+  for(let i=0;i<nv;i++){
+    const z=positions[i*3+2],h=(high-z)/(high-low);
+    const j=ring(Math.max(0,Math.min(nr-1,Math.round(h*(nr-1)))));
+    for(let axis=0;axis<2;axis++){
+      const k=i*3+axis;
+      skin[k]+=(rings[j+axis]-skin[k])*.036;
+    }
+    uv[2*i]=Math.atan2(positions[i*3+1]-rings[j+1],positions[i*3]-rings[j])/(2*Math.PI);
+    uv[2*i+1]=h;
+  }
+  const cloth=renderer.put(positions,triangles,uv);
+  const support=renderer.put(skin,triangles);
+  const p={cloth,support,sim,points:positions.slice(),limits,low,high,awake:false};
+  p.update=()=>{
+    const ptr=sim.positions();
+    p.points.set(new Float32Array(sim.memory.buffer,ptr,nv*3));
+    cloth.update(p.points);
+  };
+  return p;
+}
+
+async function start(){
+  const canvas=document.querySelector("canvas"),pin=document.querySelector(".pin");
+  const paint=renderer(canvas,0,0,true);
+  const decode=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+  const module=await WebAssembly.compile(decode(binary));
+  const parts=fitted.map(data=>specimen(decode(data),new WebAssembly.Instance(module).exports,paint));
+  const top=Math.max(...parts.map(p=>p.limits[1])),bottom=Math.min(...parts.map(p=>p.limits[0]));
+  const length=top-bottom,view=[0,0,-.5*(top+bottom)];
+  let scale=1,zoom=1,heat=false,held=null,pointer=null,demo=null,previous=0;
+  function show(){paint.frame(parts,heat,scale,view);}
+  function resize(){
+    const dpr=Math.min(devicePixelRatio,2);
+    canvas.width=canvas.clientWidth*dpr;canvas.height=canvas.clientHeight*dpr;
+    scale=zoom*Math.min(canvas.clientWidth/.57,canvas.clientHeight/(length*1.28));
+    document.querySelector(".scale i").style.width=scale*.05+"px";
+    show();
+  }
+  function reset(){
+    demo=held=pointer=null;pin.style.display="none";
+    for(const p of parts){
+      if(!p.sim.fit(+$("fine").checked,+$("friction").value))throw Error("Unable to fit stocking");
+      p.awake=false;p.update();
+    }
+    $("active").textContent="0";$("ms").textContent="—";$("state").textContent="Ready";
+    show();
+  }
+  function locate(x,z,only){
+    let best=null;
+    const tolerance=Math.max(.009,12/scale)**2;
+    const c=Math.cos(view[0]),s=Math.sin(view[0]);
+    for(const part of only?[only]:parts){
+      const p=part.points;
+      for(let i=0;i<p.length;i+=3){
+        const u=p[i]*c-p[i+1]*s,depth=p[i]*s+p[i+1]*c;
+        const d=(u-x)**2+(p[i+2]-z)**2;
+        if(!only&&d>tolerance)continue;
+        // Prefer visible vertices when opposite sides overlap in projection.
+        const score=d-(only?0:depth*.00065);
+        if(!best||score<best.score)best={part,i:i/3,score};
+      }
+    }
+    return best;
+  }
+  function marker(){
+    if(!held)return;
+    const p=held.part.points,k=held.i*3;
+    pin.style.display="block";pin.style.left=(canvas.clientWidth/2+scale*(view[1]+p[k]*Math.cos(view[0])-p[k+1]*Math.sin(view[0])))+"px";
+    pin.style.top=(canvas.clientHeight/2-scale*(view[2]+p[k+2]))+"px";
+  }
+  function grab(hit){
+    if(!hit||!hit.part.sim.grab(hit.i,+$("force").value/10))return;
+    held=hit;hit.part.awake=true;marker();$("state").textContent="Pinched";
+  }
+  function release(){
+    if(held){held.part.sim.release();held.part.awake=true;}
+    held=pointer=demo=null;pin.style.display="none";
+  }
+  canvas.oncontextmenu=e=>e.preventDefault();
+  canvas.onpointerdown=e=>{
+    if(pointer)return;
+    if(demo)release();
+    if(e.button===0&&!e.shiftKey){
+      grab(locate((e.offsetX-canvas.clientWidth/2)/scale-view[1],(canvas.clientHeight/2-e.offsetY)/scale-view[2]));
+      if(!held)return;
+    }
+    pointer={id:e.pointerId,x:e.clientX,y:e.clientY,pan:e.shiftKey};
+    canvas.setPointerCapture(e.pointerId);
+  };
+  canvas.onpointermove=e=>{
+    if(pointer?.id!==e.pointerId)return;
+    const dx=e.clientX-pointer.x,dy=e.clientY-pointer.y;
+    if(held){
+      held.part.sim.drag(dx*Math.cos(view[0])/scale,-dx*Math.sin(view[0])/scale,-dy/scale);
+      held.part.awake=true;
+    }else{
+      if(pointer.pan){view[1]+=dx/scale;view[2]-=dy/scale;}else view[0]+=dx*.008;
+      show();
+    }
+    pointer.x=e.clientX;pointer.y=e.clientY;
+  };
+  canvas.onwheel=e=>{
+    e.preventDefault();
+    const before=scale;
+    zoom=Math.max(1,Math.min(3.5,zoom*Math.exp(-e.deltaY*.001)));
+    resize();
+    view[1]+=(e.offsetX-canvas.clientWidth/2)*(1/scale-1/before);
+    view[2]+=(canvas.clientHeight/2-e.offsetY)*(1/scale-1/before);
+    if(zoom===1){view[1]=0;view[2]=-.5*(top+bottom);}
+    show();marker();
+  };
+  canvas.onlostpointercapture=canvas.onpointerup=canvas.onpointercancel=e=>{if(pointer?.id===e.pointerId)release();};
+  window.onblur=release;
+  function home(){zoom=1;view.splice(0,3,0,0,-.5*(top+bottom));resize();reset();}
+  function sample(edge){
+    home();
+    const p=parts[0],sign=Math.sign(p.points[0]||1);
+    grab(locate(sign*(edge ? .087 : .19),edge?p.high:(p.high*.73+p.low*.27),p));
+    if(held)demo={edge,sign,frame:0};
+  }
+  controls(sample,home,reset,value=>{heat=value;show();});
+  function tick(time){
+    requestAnimationFrame(tick);
+    if(!demo&&!parts.some(p=>p.awake))return;
+    const elapsed=time-previous;
+    if(elapsed<1000/60-.6)return;
+    previous=elapsed>33?time:previous+1000/60;
+    if(demo){
+      const f=demo.frame++;
+      if(f<45)held.part.sim.drag(demo.edge?0:demo.sign*.0014,0,demo.edge?-.0027:0);
+      if(f===82)release();
+    }
+    let moving=0,duration=0;
+    for(const p of parts){
+      if(!p.awake&&p!==held?.part)continue;
+      const start=performance.now(),count=p.sim.step();
+      duration+=performance.now()-start;moving+=count;
+      p.awake=count>0;p.update();
+    }
+    show();marker();
+    $("ms").textContent=duration.toFixed(2)+" ms";
+    $("active").textContent=moving.toLocaleString();
+    $("state").textContent=held?"Pinched":moving?"Settling":"At rest";
+  }
+  resize();reset();new ResizeObserver(resize).observe(canvas);requestAnimationFrame(tick);
+}
+start().catch(e=>{$("state").textContent="Unavailable";$("tip").textContent=e.message;console.error(e)});

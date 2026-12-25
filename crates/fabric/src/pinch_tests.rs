@@ -30,10 +30,12 @@ fn still(garment: &mut Garment, frame: f32, seconds: f32) {
 }
 
 fn settled(garment: &mut Garment, travel: f32) -> usize {
-    (0..240).take_while(|_| {
-        garment.step(travel, FRAME, LIVE);
-        garment.moving() > 0
-    }).count()
+    (0..240)
+        .take_while(|_| {
+            garment.step(travel, FRAME, LIVE);
+            garment.moving() > 0
+        })
+        .count()
 }
 
 fn edge(garment: &mut Garment) -> f32 {
@@ -95,7 +97,8 @@ fn a_garment_already_pulled_is_pinched_below_its_edge_which_stays_where_the_slid
 }
 
 #[test]
-fn fingers_below_the_edge_draw_only_their_patch_alike_at_any_frame_rate_which_the_knit_pulls_back_as_far_as_friction_lets_it() {
+fn fingers_below_the_edge_draw_only_their_patch_alike_at_any_frame_rate_which_the_knit_pulls_back_as_far_as_friction_lets_it(
+) {
     let (places, triangles) = tube(AROUND);
     let mut pulled = Vec::new();
     for frame in [FRAME, FAST] {
@@ -151,7 +154,10 @@ fn knit_pushed_up_past_where_it_was_worn_is_left_where_friction_holds_it_until_t
     assert_eq!(garment.let_go(), Some(0.0), "an edge pushed up is let go where it was worn");
     assert!(settled(&mut garment, 0.0) < 240);
     let left = garment.lies()[near].at[2] - places[near][2];
-    assert!(left > 1e-4, "the knit draws it back as far as friction lets it, and the slider at home does not wear it again");
+    assert!(
+        left > 1e-4,
+        "the knit draws it back as far as friction lets it, and the slider at home does not wear it again"
+    );
 }
 
 #[test]
@@ -167,4 +173,19 @@ fn moving_the_slider_after_a_grab_brings_the_garment_home() {
     assert!(settled(&mut garment, 0.0) < 240);
     let off = garment.lies().iter().zip(&places).map(|(one, p)| norm(sub(one.at, *p))).fold(0.0, f32::max);
     assert!(off < 1e-5, "{off}");
+}
+
+#[test]
+fn releasing_a_stationary_side_pinch_wakes_the_patch() {
+    let (places, triangles) = tube(AROUND);
+    let mut garment = garment(&places, &triangles);
+    assert!(garment.pinch(MIDDLE, PINCH, PINCH_REACH));
+    held(&mut garment, [0.05, 0., 0.], FRAME, 0.75);
+    still(&mut garment, FRAME, 2.);
+    let lifted = garment.lies()[MIDDLE].at[0] - places[MIDDLE][0];
+    assert!(lifted > 0.01);
+    let travel = garment.let_go().unwrap();
+    assert!(settled(&mut garment, travel) < 240);
+    let left = garment.lies()[MIDDLE].at[0] - places[MIDDLE][0];
+    assert!(left.abs() < lifted * 0.25, "lifted {lifted}, left {left}");
 }
