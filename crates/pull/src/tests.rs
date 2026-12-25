@@ -131,3 +131,15 @@ fn bands_grow_taller_until_every_pull_fits_and_are_refused_where_none_does() {
     assert!(tight[0].cut.tall > free[0].cut.tall);
     assert!(matches!(cut(&pulls, 40, Room { run: 256, palette: 4 }, DOWN), Err(Refused::Room { has: 4, .. })));
 }
+
+#[test]
+fn a_slanted_rim_has_the_same_fit_on_every_bake() {
+    let mut m = stocking(0);
+    for p in &mut m.places { p[2] += 0.1 * p[1]; }
+    let baseline = m.find(&GAME, Asked::default()).unwrap();
+    for _ in 0..4 {
+        let fit = m.find(&GAME, Asked::default()).unwrap();
+        assert_eq!(fit.length.to_bits(), baseline.length.to_bits());
+        assert_eq!(fit.sections, baseline.sections);
+    }
+}

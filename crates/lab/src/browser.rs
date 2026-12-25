@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use super::*;
+use std::cell::RefCell;
+use tactile_fabric::LIVE;
+use tactile_touch::{PINCH, PINCH_REACH};
+
+struct Scene {
+    garment: Garment,
+    points: Vec<[f32; 3]>,
+    travel: f32,
+}
+
+thread_local! {
+    static SCENE: RefCell<Option<Scene>> = const { RefCell::new(None) };
+}
+
+fn scene<T>(f: impl FnOnce(&mut Scene) -> T) -> T {
+    SCENE.with_borrow_mut(|s| f(s.as_mut().expect("call reset first")))
+}
+
+#[no_mangle]
+pub extern "C" fn reset(fine: bool, grip: f32) {
+    SCENE.set(Some(Scene {
+        garment: sleeve(fine, grip),
+        points: Vec::with_capacity(N * ROWS),
+        travel: 0.,
+    }));
+}
+#[no_mangle]
+pub extern "C" fn around() -> usize {
+    N
+}
+#[no_mangle]
+pub extern "C" fn rows() -> usize {
+    ROWS
+}
+#[no_mangle]
+pub extern "C" fn grab(i: usize, pressure: f32) -> bool {
+    scene(|s| s.garment.pinch(i, pressure * PINCH, PINCH_REACH))
+}
+#[no_mangle]
+pub extern "C" fn drag(dx: f32, dy: f32, dz: f32) {
+    scene(|s| s.garment.drag([dx, dy, dz]));
+}
+#[no_mangle]
+pub extern "C" fn release() -> f32 {
+    scene(|s| {
+        if let Some(t) = s.garment.let_go() {
+            s.travel = t;
+        }
+        s.travel
+    })
+}
+#[no_mangle]
+pub extern "C" fn step() -> usize {
+    scene(|s| {
+        s.garment.step(s.travel, 1. / 60., LIVE);
+        s.garment.moving()
+    })
+}
+#[no_mangle]
+pub extern "C" fn positions() -> *const [f32; 3] {
+    scene(|s| {
+        s.points.clear();
+        s.points.extend(s.garment.lies().iter().map(|p| p.at));
+        s.points.as_ptr()
+    })
+}

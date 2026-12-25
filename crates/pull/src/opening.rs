@@ -34,7 +34,9 @@ pub(crate) fn top(along: &Along, places: &[Vec3], triangles: &[[u32; 3]], (least
             }
         }
     }
-    let open: Vec<(usize, usize)> = edges.into_iter().filter(|e| e.1 == 1).map(|e| e.0).collect();
+    let mut open: Vec<(usize, usize)> = edges.into_iter().filter(|e| e.1 == 1).map(|e| e.0).collect();
+    // A sloping rim must be averaged in the same order on every bake.
+    open.sort_unstable();
     let mut joined = union_find::UnionFind::new(at.len());
     open.iter().for_each(|&(a, b)| {
         joined.join(a, b);

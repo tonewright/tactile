@@ -88,6 +88,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "tactile-lab"
+version = "0.1.0"
+dependencies = [
+ "tactile-fabric",
+ "tactile-touch",
+]
+
+[[package]]
 name = "tactile-pull"
 version = "0.1.0"
 dependencies = [

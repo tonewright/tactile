@@ -11,6 +11,7 @@ const GIVES: f32 = 0.1;
 #[derive(Clone, Debug)]
 pub(crate) struct Pinch {
     of: Vec<u32>,
+    index: Vec<u32>,
     most: Vec<f32>,
     off: Vec<P>,
     to: Vec<P>,
@@ -39,7 +40,10 @@ impl Pinch {
         order.sort_by(|&a, &b| norm(sub(worn[a], centre)).total_cmp(&norm(sub(worn[b], centre))));
         let hooks = of.iter().any(|&v| edge[v as usize]);
         let on = limb.over(finger, limb.over(centre, 0).ring);
-        Some(Pinch { of, most, off, to, finger, ring: on.ring, firm: 1.0 / (GIVES * thick), from: on.down, going: [0.0; 3], hooks, order })
+        // Each sweep asks for the index of every awake point. Build the inverse once per grab.
+        let mut index = vec![u32::MAX; worn.len()];
+        for (i, &v) in of.iter().enumerate() { index[v as usize] = i as u32; }
+        Some(Pinch { of, index, most, off, to, finger, ring: on.ring, firm: 1.0 / (GIVES * thick), from: on.down, going: [0.0; 3], hooks, order })
     }
 
     pub(crate) fn points(&self) -> impl Iterator<Item = usize> + '_ {
@@ -47,7 +51,8 @@ impl Pinch {
     }
 
     pub(crate) fn of(&self, v: usize) -> Option<usize> {
-        self.of.binary_search(&(v as u32)).ok()
+        let index = self.index[v];
+        (index != u32::MAX).then_some(index as usize)
     }
 
     pub(crate) fn held(&self, j: usize, x: P) -> (P, f32) {
