@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "contour-math"
 version = "0.1.0"
-source = "git+https://github.com/tonewright/contour?rev=252a4d78dd2e2fcf6cb752945468e882178f96b4#252a4d78dd2e2fcf6cb752945468e882178f96b4"
+source = "git+https://github.com/tonewright/contour?rev=f4bcca7985e745bc739736038b2a4dbb3ae67b23#f4bcca7985e745bc739736038b2a4dbb3ae67b23"
 
 [[package]]
 name = "crossbeam-deque"
