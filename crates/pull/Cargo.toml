@@ -1,0 +1,19 @@
+[package]
+name = "tactile-pull"
+description = "Find and section pullable meshes and prepare band bindings"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+contour-math.workspace = true
+tactile-cut.workspace = true
+union-find.workspace = true
+
+[dev-dependencies]
+tactile-fixtures.workspace = true
+tactile-fabric.workspace = true
+tactile-touch.workspace = true

@@ -1,0 +1,12 @@
+[package]
+name = "tactile-cut"
+description = "Sampled cross sections and bindings of a fitted piece"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+contour-math.workspace = true

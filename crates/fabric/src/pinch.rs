@@ -1,0 +1,98 @@
+// SPDX-FileCopyrightText: 2026 stringwright
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use contour_math::single::{add, norm, scale, sub};
+
+use crate::limb::{Limb, P};
+
+// Below what it holds a pinch gives no more than this share of the knit's thickness, so the fingers keep what they take.
+const GIVES: f32 = 0.1;
+
+#[derive(Clone, Debug)]
+pub(crate) struct Pinch {
+    of: Vec<u32>,
+    most: Vec<f32>,
+    off: Vec<P>,
+    to: Vec<P>,
+    finger: P,
+    ring: u32,
+    firm: f32,
+    from: f32,
+    going: P,
+    pub(crate) hooks: bool,
+    pub(crate) order: Vec<usize>,
+}
+
+impl Pinch {
+    pub(crate) fn new((worn, at, edge): (&[P], &[P], &[bool]), centre: P, (reach, holds, thick): (f32, f32, f32), limb: &Limb) -> Option<Pinch> {
+        let weight = |v: usize| (1.0 - (norm(sub(worn[v], centre)) / reach).powi(2)).max(0.0).powi(2);
+        let of: Vec<u32> = (0..worn.len()).filter(|&v| weight(v) > 0.0).map(|v| v as u32).collect();
+        let all: f32 = of.iter().map(|&v| weight(v as usize)).sum();
+        if !(all > 0.0 && holds > 0.0 && thick > 0.0) {
+            return None;
+        }
+        let finger = of.iter().fold([0.0; 3], |sum, &v| add(sum, scale(at[v as usize], weight(v as usize) / all)));
+        let most = of.iter().map(|&v| holds * weight(v as usize) / all).collect();
+        let to: Vec<P> = of.iter().map(|&v| at[v as usize]).collect();
+        let off = to.iter().map(|&p| sub(p, finger)).collect();
+        let mut order: Vec<usize> = (0..worn.len()).collect();
+        order.sort_by(|&a, &b| norm(sub(worn[a], centre)).total_cmp(&norm(sub(worn[b], centre))));
+        let hooks = of.iter().any(|&v| edge[v as usize]);
+        let on = limb.over(finger, limb.over(centre, 0).ring);
+        Some(Pinch { of, most, off, to, finger, ring: on.ring, firm: 1.0 / (GIVES * thick), from: on.down, going: [0.0; 3], hooks, order })
+    }
+
+    pub(crate) fn points(&self) -> impl Iterator<Item = usize> + '_ {
+        self.of.iter().map(|&v| v as usize)
+    }
+
+    pub(crate) fn of(&self, v: usize) -> Option<usize> {
+        self.of.binary_search(&(v as u32)).ok()
+    }
+
+    pub(crate) fn held(&self, j: usize, x: P) -> (P, f32) {
+        let off = sub(self.to[j], x);
+        let stiff = (self.most[j] * self.firm).min(self.most[j] / norm(off).max(1e-12));
+        (scale(off, stiff), stiff)
+    }
+
+    pub(crate) fn drag(&mut self, by: P) {
+        if by.iter().all(|x| x.is_finite()) {
+            self.going = add(self.going, by);
+        }
+    }
+
+    pub(crate) fn going(&mut self) -> P {
+        std::mem::take(&mut self.going)
+    }
+
+    pub(crate) fn travel(&self, limb: &Limb, by: P) -> f32 {
+        limb.over(add(self.finger, by), self.ring).down - self.from
+    }
+
+    pub(crate) fn moved(&mut self, limb: &Limb, by: P, rings: &[u32]) {
+        self.finger = add(self.finger, by);
+        self.ring = limb.over(self.finger, self.ring).ring;
+        for (j, &v) in self.of.iter().enumerate() {
+            let to = add(self.finger, self.off[j]);
+            let on = limb.over(to, rings[v as usize]);
+            self.to[j] = add(to, scale(on.normal, (-on.out).max(0.0)));
+        }
+    }
+
+    pub(crate) fn slid(&mut self, at: &[P], awake: &[bool]) {
+        for (j, &v) in self.of.iter().enumerate().filter(|(_, &v)| awake[v as usize]) {
+            let off = sub(at[v as usize], self.to[j]);
+            let past = norm(off) - 1.0 / self.firm;
+            if past > 0.0 {
+                let by = scale(off, past / norm(off));
+                self.off[j] = add(self.off[j], by);
+                self.to[j] = add(self.to[j], by);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "pinch_tests.rs"]
+mod tests;

@@ -1,0 +1,9 @@
+[package]
+name = "union-find"
+description = "Deterministic connected sets named by their lowest member"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false

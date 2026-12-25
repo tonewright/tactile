@@ -1,0 +1,18 @@
+[package]
+name = "tactile-fabric"
+description = "Knit contact, folds and friction-limited grabs around a limb"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+tactile-cut.workspace = true
+contour-math.workspace = true
+union-find.workspace = true
+rayon.workspace = true
+
+[dev-dependencies]
+tactile-touch.workspace = true
