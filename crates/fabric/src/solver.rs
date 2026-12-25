@@ -90,6 +90,7 @@ pub struct Cloth {
     hooked: f32,
     reach: f32,
     left: bool,
+    local: bool,
 }
 
 /// The points a hand holds; for each point, where on the limb the hand's sweep of it starts and how much limb is left past
@@ -187,6 +188,7 @@ impl Cloth {
             hooked: 0.0,
             reach: 0.0,
             left: false,
+            local: false,
         };
         let mut hint = 0;
         for v in 0..n {
@@ -231,13 +233,19 @@ impl Cloth {
         centre: P,
         (reach, holds, thick): (f32, f32, f32),
         most: f32,
+        local: bool,
     ) -> bool {
         if !centre.iter().all(|x| x.is_finite()) {
             return false;
         }
-        let Some(pinch) = Pinch::new((&weave.worn, &self.at, &self.held), centre, (reach, holds, thick), limb) else {
+        let Some(mut pinch) = Pinch::new((&weave.worn, &self.at, &self.held), centre, (reach, holds, thick), limb)
+        else {
             return false;
         };
+        // A fingertip can hold a few strands at the opening without
+        // prescribing the position of every point around it.
+        self.local = local;
+        pinch.hooks &= !local;
         self.pinch = Some(pinch);
         (self.hooked, self.reach) = (self.hand, most);
         self.rested = 0.0;
@@ -277,7 +285,7 @@ impl Cloth {
     }
 
     fn hand_holds(&self) -> bool {
-        self.pinch.as_ref().is_none_or(|pinch| pinch.hooks)
+        self.pinch.as_ref().map_or(!(self.left && self.local), |pinch| pinch.hooks)
     }
 
     /// `seconds` on, the hand `travel` down the limb from where the fabric was worn.

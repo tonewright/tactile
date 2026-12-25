@@ -53,6 +53,8 @@ fn pull(g: &mut Garment, vertex: usize, mut travel: f32) -> f32 {
 }
 ```
 
+For a local pinch, call `pinch_local` in place of `pinch`. At an opening this lets the untouched side
+move under tension. The original `pinch` rolls the entire opening when a hold includes the rim.
 Keep stepping with the returned edge travel while `moving() > 0`. Consume `lies()` after the step on each
 displayed frame. Wake on new input even when the last step slept. A host owns picking, frame scheduling,
 bindings and persistence. It must clear a held point when the surface identity changes.

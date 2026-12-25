@@ -28,3 +28,5 @@ input{accent-color:#196655;margin:0}input[type=range]{width:100%}.toggle{justify
 select{display:block;width:100%;padding:10px 12px;border:1px solid #aebfb7;border-radius:9px;font:600 14px "Segoe UI",sans-serif;background:#fff;color:#184d41}.collection{padding-block:20px}.collection h2,.collection label{margin-top:16px}.collection .readout{margin:18px 0 14px}
 
 .swatch{display:flex;align-items:center;justify-content:space-between;margin:16px 0 8px}.swatch label{margin:0}#turn{padding:3px 6px;font-size:12px;background:none;border:0;color:#196655;text-decoration:underline;text-underline-offset:3px}
+
+.actions{margin-top:7px}.collection button:not(#turn){padding:8px 4px}

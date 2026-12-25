@@ -35,6 +35,10 @@ pub extern "C" fn grab(i: usize, pressure: f32) -> bool {
     scene(|s| s.garment.pinch(i, pressure * PINCH, PINCH_REACH))
 }
 #[no_mangle]
+pub extern "C" fn pinch_local(i: usize, pressure: f32) -> bool {
+    scene(|s| s.garment.pinch_local(i, pressure * PINCH, PINCH_REACH))
+}
+#[no_mangle]
 pub extern "C" fn drag(dx: f32, dy: f32, dz: f32) {
     scene(|s| s.garment.drag([dx, dy, dz]));
 }

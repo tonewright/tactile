@@ -6,6 +6,36 @@ function fittedRenderer(gl,canvas,scale,mode,orbit,program){
     gl.uniform1i(gl.getUniformLocation(program,key),i);
     return gl.createTexture();
   });
+  // One bounded, filtered depth map for both stockings. Skip the extra
+  // pass on the lighter preset and on the area diagnostic.
+  const shadow=gl.createTexture(),fbo=gl.createFramebuffer();
+  const shadowEnabled=gl.getUniformLocation(program,"shadowEnabled");
+  const size=1024;
+  if(bundle){
+    gl.uniform1i(gl.getUniformLocation(program,"shadowMap"),3);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D,shadow);
+    gl.texStorage2D(gl.TEXTURE_2D,1,gl.DEPTH_COMPONENT24,size,size);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,shadow,0);
+    gl.drawBuffers([gl.NONE]);
+    gl.readBuffer(gl.NONE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  }
+  function shadows(parts){
+    const top=Math.max(...parts.map(p=>p.limits[1])),bottom=Math.min(...parts.map(p=>p.limits[0]));
+    gl.uniform2f(gl.getUniformLocation(program,"shadowFit"),(top+bottom)*.5,1.72/(top-bottom+.24));
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D,null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);
+    gl.viewport(0,0,size,size);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    for(const p of parts)p.cloth.draw(4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    gl.bindTexture(gl.TEXTURE_2D,shadow);
+  }
   async function material(item){
     const images=await Promise.all(item.maps.map(async data=>{
       const img=new Image();
@@ -67,18 +97,27 @@ function fittedRenderer(gl,canvas,scale,mode,orbit,program){
     }};
   }
   function frame(parts,heat,px,view){
+    gl.uniform3fv(orbit,view);
+    const shade=!!bundle&&!heat&&$("fine").checked;
+    if(shade)shadows(parts);
+    gl.uniform1i(shadowEnabled,+shade);
     gl.viewport(0,0,canvas.width,canvas.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     gl.uniform2f(scale,2*px/canvas.clientWidth,2*px/canvas.clientHeight);
-    gl.uniform3fv(orbit,view);
     for(const p of parts)p.support.draw(-1);
-    // Keep only the nearest cloth layer. Otherwise the far wall shows through
-    // the lifted patch and the opacity depends on triangle order.
-    gl.colorMask(false,false,false,false);
-    for(const p of parts)p.cloth.draw(+heat);
-    gl.colorMask(true,true,true,true);
-    gl.depthFunc(gl.EQUAL);
+    const layers=bundle&&!heat;
     gl.enable(gl.BLEND);
     gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+    if(layers){
+      // Accumulate yarn in front of the opaque supports without rejecting
+      // folds hidden by other folds. Shade only the nearest layer below.
+      gl.depthMask(false);
+      for(const p of parts)p.cloth.draw(2);
+      gl.depthMask(true);
+    }
+    gl.colorMask(false,false,false,false);
+    for(const p of parts)p.cloth.draw(layers?3:+heat);
+    gl.colorMask(true,true,true,true);
+    gl.depthFunc(gl.EQUAL);
     for(const p of parts)p.cloth.draw(+heat);
     gl.disable(gl.BLEND);
     gl.depthFunc(gl.LESS);
@@ -208,8 +247,10 @@ async function start(){
     pin.style.display="block";pin.style.left=(canvas.clientWidth/2+scale*(view[1]+p[k]*Math.cos(view[0])-p[k+1]*Math.sin(view[0])))+"px";
     pin.style.top=(canvas.clientHeight/2-scale*(view[2]+p[k+2]))+"px";
   }
-  function grab(hit){
-    if(!hit||!hit.part.sim.grab(hit.i,+$("force").value/10))return;
+  function grab(hit,roll=false){
+    if(!hit)return;
+    const take=roll?hit.part.sim.grab:hit.part.sim.pinch_local;
+    if(!take(hit.i,+$("force").value/10))return;
     held=hit;hit.part.awake=true;marker();$("state").textContent="Pinched";
   }
   function release(){
@@ -252,13 +293,19 @@ async function start(){
   canvas.onlostpointercapture=canvas.onpointerup=canvas.onpointercancel=e=>{if(pointer?.id===e.pointerId)release();};
   window.onblur=release;
   function home(){zoom=1;view.splice(0,3,0,0,-.5*(top+bottom));resize();reset();}
-  function sample(edge){
+  function sample(edge,roll=false){
     home();
     const p=parts[0],sign=Math.sign(p.points[0]||1);
-    grab(locate(sign*(edge ? .087 : .19),edge?p.high:(p.high*.73+p.low*.27),p));
-    if(held)demo={edge,sign,frame:0};
+    grab(locate(sign*(edge ? .087 : .19),edge?p.high:(p.high*.73+p.low*.27),p),roll);
+    if(held)demo={edge,sign,roll,frame:0};
   }
   controls(sample,home,reset,value=>{heat=value;show();});
+  $("roll").onclick=()=>sample(true,true);
+  $("focus").onclick=()=>{
+    if(zoom>1){zoom=1;view[1]=0;view[2]=-.5*(top+bottom);}
+    else{zoom=2.3;view[1]=0;view[2]=-(top-.18);}
+    resize();marker();
+  };
   function tick(time){
     requestAnimationFrame(tick);
     if(!demo&&!parts.some(p=>p.awake))return;
@@ -267,7 +314,11 @@ async function start(){
     previous=elapsed>33?time:previous+1000/60;
     if(demo){
       const f=demo.frame++;
-      if(f<45)held.part.sim.drag(demo.edge?0:demo.sign*.0014,0,demo.edge?-.0027:0);
+      if(f<45){
+        const local=demo.edge&&!demo.roll;
+        const x=local ? .00048:demo.edge?0:.0014;
+        held.part.sim.drag(demo.sign*x,local&&f<12 ? .00065:0,demo.edge?(local?-.00175:-.0027):0);
+      }
       if(f===82)release();
     }
     let moving=0,duration=0;

@@ -32,27 +32,50 @@ function renderer(canvas,n,rows,pair=false) {
     uniform vec2 scale;
     uniform vec3 view; // orbit, pan x and pan z
     uniform bool pair;
-    out vec3 norm,uv,world;
+    uniform highp int mode;
+    uniform vec2 shadowFit;
+    out vec3 norm,uv,world,shadow;
     out float height;
     void main(){
       float c=cos(view.x),s=sin(view.x);
       mat2 orbit=mat2(c,s,-s,c);
       vec2 p=orbit*position.xy;
       gl_Position=vec4((vec2(p.x,position.z)+view.yz)*scale,-p.y*3.,1.);
+      // Project along the key light. Both projections use metres, so the
+      // separation threshold below stays constant as the camera zooms.
+      shadow=vec3(vec2(p.x+p.y,position.z-shadowFit.x-.611111*p.y)*shadowFit.y,-p.y*3.);
+      if(mode==4)gl_Position=vec4(shadow,1.);
       world=vec3(p,position.z); norm=vec3(orbit*normal.xy,normal.z); uv=material; height=length(position.xy)-.05;
     }`);
   shader(gl.FRAGMENT_SHADER,`
-    in vec3 norm,uv,world;
+    in vec3 norm,uv,world,shadow;
+    uniform sampler2D shadowMap;
+    uniform bool shadowEnabled;
     uniform bool mapped;
     uniform sampler2D threadMap,coverageMap,reliefMap;
     in float height;
-    uniform int mode;
+    uniform highp int mode;
     uniform bool pair;
     out vec4 pixel;
     float rib(float x){
       return cos(6.283185*x)*clamp(1.-fwidth(x),0.,1.);
     }
+    float occlusion(){
+      if(!shadowEnabled)return 0.;
+      vec3 q=shadow*.5+.5;
+      vec2 texel=1./vec2(textureSize(shadowMap,0));
+      float shade=0.;
+      for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++){
+        float depth=texture(shadowMap,q.xy+vec2(x,y)*texel).r;
+        shade+=smoothstep(.002,.006,q.z-depth);
+      }
+      return shade/9.;
+    }
     void main(){
+      if(mode==4){
+        if(texture(coverageMap,uv.xy).a<.45)discard;
+        pixel=vec4(0.);return;
+      }
       vec3 n=normalize(norm);
       if(n.y<0.)n=-n;
       vec3 light=normalize(vec3(-.72,.72,.44));
@@ -60,8 +83,20 @@ function renderer(canvas,n,rows,pair=false) {
       float sheen=pow(max(0.,dot(normalize(light+vec3(0,1,0)),n)),19.);
       float rim=pow(1.-abs(n.y),3.);
       vec3 base=(pair?vec3(.89,.715,.625):vec3(.69,.66,.61))*(.77+.27*side)+.04*sheen;
-      if(mode<0){pixel=vec4(base,1.);return;}
-      if(mapped && mode==0){
+      if(mode<0){pixel=vec4(base*(1.-.22*occlusion()),1.);return;}
+      if(mapped && mode!=1){
+        float opacity=texture(coverageMap,uv.xy).a;
+        if(opacity<.003)discard;
+        if(mode==3){pixel=vec4(0.);return;}
+        float opticalPath=1./(max(.22,abs(n.y))*clamp(uv.z,.5,4.));
+        vec3 thread=texture(threadMap,uv.xy).rgb;
+        if(mode==2){
+          // All layers contribute transmission. Divide optical depth between
+          // this pass and the surface pass to preserve a single sheet's opacity.
+          float a=1.-pow(max(1.-opacity,0.),.65*opticalPath);
+          pixel=vec4(thread*.65,a);
+          return;
+        }
         // Derive a tangent frame from the deformed triangle. Shared solver
         // points may have distinct material coordinates either side of a seam.
         vec3 dx=dFdx(world),dy=dFdy(world);
@@ -75,17 +110,16 @@ function renderer(canvas,n,rows,pair=false) {
         if(dot(tangent,tangent)>1e-20 && dot(bitangent,bitangent)>1e-20){
           m=normalize(n+normalize(tangent)*bump.x+normalize(bitangent)*bump.y);
         }
-        float opacity=texture(coverageMap,uv.xy).a;
-        if(opacity<.003)discard;
-        // Conserve optical depth per unit of material as the patch stretches.
-        float opticalPath=1./(max(.22,abs(n.y))*clamp(uv.z,.5,4.));
-        float a=1.-pow(max(1.-opacity,0.),opticalPath);
-        vec3 thread=texture(threadMap,uv.xy).rgb;
+        float a=1.-pow(max(1.-opacity,0.),.35*opticalPath);
+        float coverage=1.-pow(max(1.-opacity,0.),opticalPath);
         float diffuse=.53+.74*max(0.,dot(m,light));
         float lobe=pow(max(0.,dot(m,normalize(vec3(-.43,1.,.12)))),19.);
         float silk=pow(max(0.,dot(m,normalize(vec3(.74,1.,.04)))),31.);
         vec3 highlight=vec3(.18,.16,.17)*(lobe+.46*silk)*(.5+relief.a);
-        pixel=vec4(thread*diffuse+highlight+vec3(.074,.067,.083)*rim,a);
+        vec3 lit=thread*diffuse+highlight+vec3(.074,.067,.083)*rim;
+        lit*=1.-.58*occlusion();
+        vec3 surface=thread*.65+(lit-thread*.65)*(coverage/max(.001,a));
+        pixel=vec4(surface,a);
         return;
       }
       // Use rest coordinates for the stitch pattern so it travels with the cloth.

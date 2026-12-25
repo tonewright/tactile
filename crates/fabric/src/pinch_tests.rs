@@ -189,3 +189,30 @@ fn releasing_a_stationary_side_pinch_wakes_the_patch() {
     let left = garment.lies()[MIDDLE].at[0] - places[MIDDLE][0];
     assert!(left.abs() < lifted * 0.25, "lifted {lifted}, left {left}");
 }
+
+#[test]
+fn a_local_cuff_pinch_pulls_nearby_knit_without_driving_the_opposite_edge() {
+    let (places, triangles) = tube(AROUND);
+    let far = AROUND as usize / 2;
+    for frame in [FRAME, FAST] {
+        let mut g = garment(&places, &triangles);
+        assert!(g.pinch_local(0, PINCH, PINCH_REACH));
+        held(&mut g, [0.012, 0., -0.05], frame, 0.5);
+        let at = g.lies();
+        let drop = -at[0].at[2];
+        let back = -at[far].at[2];
+        assert!(drop > 0.02 && back.abs() < drop * 0.4, "{drop} vs {back}");
+        let travel = g.let_go().unwrap();
+        assert!(travel < drop * 0.6, "{travel}");
+        assert!(settled(&mut g, travel) < 240);
+        let at = g.lies();
+        assert!(at.iter().all(|p| p.at.iter().all(|x| x.is_finite())));
+        assert!(at[far].at[2].abs() < 0.012);
+        // An explicit slider edit takes control of the opening again.
+        for i in 1..=30 {
+            g.step(travel + 0.03 * i as f32 / 30., frame, LIVE);
+        }
+        assert!(settled(&mut g, travel + 0.03) < 240);
+        assert!((edge(&mut g) - travel - 0.03).abs() < 0.005);
+    }
+}

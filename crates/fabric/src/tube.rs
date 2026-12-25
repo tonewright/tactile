@@ -365,13 +365,24 @@ impl Garment {
     /// Fingers taking the fabric round its own point `place` with a press of `force` newtons, `reach` metres about it:
     /// they hold twice what the knit's friction on skin gives of that press. Whether they took any.
     pub fn pinch(&mut self, place: usize, force: f32, reach: f32) -> bool {
+        self.take(place, force, reach, false)
+    }
+
+    /// Pinch only a fingertip-sized patch, even at the opening. The rest of the
+    /// cuff follows through knit tension and contact. After release the reported
+    /// travel is the mean edge position. Keep that value to leave the edge free.
+    pub fn pinch_local(&mut self, place: usize, force: f32, reach: f32) -> bool {
+        self.take(place, force, reach, true)
+    }
+
+    fn take(&mut self, place: usize, force: f32, reach: f32, local: bool) -> bool {
         if !reach.is_finite() || !force.is_finite() || reach <= 0. || force <= 0. {
             return false;
         }
         let Some(one) = self.rides.get(place) else { return false };
         let centre = (0..3).fold([0.0; 3], |sum, c| add(sum, scale(self.weave.worn[one.of[c] as usize], one.share[c])));
         let holds = 2.0 * self.knit.grip * force;
-        self.cloth.pinch((&self.weave, &self.limb), centre, (reach, holds, self.knit.thick), self.reach)
+        self.cloth.pinch((&self.weave, &self.limb), centre, (reach, holds, self.knit.thick), self.reach, local)
     }
 
     /// The fingertip moved by `by` since the last step, in the limb's space.
