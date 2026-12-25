@@ -17,7 +17,8 @@ def swatches(path):
     fabrics = []
     for item in config["materials"]:
         maps = [encode(path.parent / item[k]) for k in ("thread", "coverage", "relief")]
-        fabrics.append({"name": item["name"], "maps": maps})
+        profile = ["stocking", "lace", "sheer", "fishnet"].index(item.get("knit", "stocking"))
+        fabrics.append({"name": item["name"], "maps": maps, "knit": profile})
     if not fabrics:
         raise ValueError("Provide at least one material")
     return {"surfaces": [encode(path.parent / name) for name in (a, b)], "fabrics": fabrics}
@@ -50,6 +51,8 @@ if parts:
     html = html.replace('id="edge">Cuff roll</button></div>',
                         'id="edge">Cuff pinch</button></div><div class="pair actions">'
                         '<button id="roll">Cuff roll</button><button id="focus">Zoom cuff</button></div>')
+    html = html.replace('<div class="readout">', '<div class="readout"><div><span>Slip</span><b id="slip">0 mm</b></div>')
+    html = html.replace("Grip and resolution changes reset the pair.", "Style, grip and resolution reset the pair.")
     if bundle:
         html = html.replace("<aside>", '<aside class="collection">').replace(
             "<h2>Sample motion</h2>",

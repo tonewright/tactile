@@ -56,7 +56,10 @@ fn pull(g: &mut Garment, vertex: usize, mut travel: f32) -> f32 {
 For a local pinch, call `pinch_local` in place of `pinch`. At an opening this lets the untouched side
 move under tension. The original `pinch` rolls the entire opening when a hold includes the rim.
 Keep stepping with the returned edge travel while `moving() > 0`. Consume `lies()` after the step on each
-displayed frame. Wake on new input even when the last step slept. A host owns picking, frame scheduling,
+displayed frame. Wake on new input even when the last step slept. The local grip yields contact by contact, switching from static friction to sliding friction as the
+load grows. Read cumulative slip with `Garment::slip()` before release. `LACE`, `SHEER` and `FISHNET` supply
+different effective properties for experiments. They have not been calibrated to physical samples.
+A host owns picking, frame scheduling,
 bindings and persistence. It must clear a held point when the surface identity changes.
 
 ## Check a change

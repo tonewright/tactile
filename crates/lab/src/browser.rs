@@ -85,7 +85,29 @@ pub extern "C" fn reserve(count: usize) -> *mut u32 {
 
 #[no_mangle]
 pub extern "C" fn fit(fine: bool, grip: f32) -> bool {
-    let Some(garment) = INPUT.with_borrow(|w| specimen::from_words(w, fine, grip)) else {
+    dress(fine, grip, 0)
+}
+
+#[no_mangle]
+pub extern "C" fn again() {
+    scene(|s| {
+        s.garment.again();
+        s.travel = 0.;
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn slip() -> f32 {
+    scene(|s| s.garment.slip().unwrap_or(0.))
+}
+
+#[no_mangle]
+pub extern "C" fn dress(fine: bool, grip: f32, material: u32) -> bool {
+    use tactile_fabric::{FISHNET, LACE, SHEER};
+    let Some(&knit) = [STOCKING, LACE, SHEER, FISHNET].get(material as usize) else {
+        return false;
+    };
+    let Some(garment) = INPUT.with_borrow(|w| specimen::with_knit(w, fine, grip, knit)) else {
         return false;
     };
     SCENE.set(Some(Scene { garment, points: Vec::new(), travel: 0. }));

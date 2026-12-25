@@ -30,3 +30,5 @@ select{display:block;width:100%;padding:10px 12px;border:1px solid #aebfb7;borde
 .swatch{display:flex;align-items:center;justify-content:space-between;margin:16px 0 8px}.swatch label{margin:0}#turn{padding:3px 6px;font-size:12px;background:none;border:0;color:#196655;text-decoration:underline;text-underline-offset:3px}
 
 .actions{margin-top:7px}.collection button:not(#turn){padding:8px 4px}
+
+.collection .readout{gap:4px}.collection .readout b{font-size:15px;white-space:nowrap}.collection .readout span{font-size:9px;white-space:nowrap}

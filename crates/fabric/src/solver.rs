@@ -233,7 +233,7 @@ impl Cloth {
         centre: P,
         (reach, holds, thick): (f32, f32, f32),
         most: f32,
-        local: bool,
+        local: Option<(f32, f32)>,
     ) -> bool {
         if !centre.iter().all(|x| x.is_finite()) {
             return false;
@@ -244,13 +244,32 @@ impl Cloth {
         };
         // A fingertip can hold a few strands at the opening without
         // prescribing the position of every point around it.
-        self.local = local;
-        pinch.hooks &= !local;
+        self.local = local.is_some();
+        if let Some((grip, slip)) = local {
+            pinch.friction(grip, slip);
+            pinch.hooks = false;
+        }
+        // A local hold disturbs only its immediate neighbors. Wake-up
+        // then follows the contact and tension graph. Preserve the preload
+        // of a slider-linked hold by starting the whole garment together.
+        if self.local {
+            pinch.points().for_each(|v| {
+                self.still[v] = 0;
+                for &near in weave.near.at(v) {
+                    self.still[near as usize] = 0;
+                }
+            });
+        } else {
+            self.still.fill(0);
+        }
         self.pinch = Some(pinch);
         (self.hooked, self.reach) = (self.hand, most);
         self.rested = 0.0;
-        self.still.fill(0);
         true
+    }
+
+    pub fn slip(&self) -> Option<f32> {
+        self.pinch.as_ref().map(Pinch::slip)
     }
 
     /// The fingertip moved by `by` since the last step.
@@ -325,9 +344,11 @@ impl Cloth {
                 pinch.moved(limb, scale(by, 1.0 / effort.steps as f32), &self.ring);
             }
             self.substep(weave, limb, knit, h, effort.sweeps);
-        }
-        if let Some(pinch) = &mut self.pinch {
-            pinch.slid(&self.at, &self.awake);
+            if self.local || k == effort.steps {
+                if let Some(pinch) = &mut self.pinch {
+                    pinch.slid(&self.at, &self.awake);
+                }
+            }
         }
     }
 

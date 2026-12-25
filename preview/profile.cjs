@@ -1,0 +1,84 @@
+const {chromium}=require("playwright-core");
+const {pathToFileURL}=require('node:url');
+(async()=>{
+ const b=await chromium.launch({channel:'chrome',headless:true});
+ try {
+ const p=await b.newPage({viewport:{width:1250,height:940}});
+ p.on('pageerror',err=>console.error(err.message));
+ p.on("console",m=>{if(m.type()==="error")console.error(m.text().slice(0,100))});
+ // Time the final packaged code on one browser and adapter. Delay reading GPU queries.
+ const file=process.argv[2]??'target/Tactile-local.html';
+ await p.addInitScript(()=>{
+   window.rows=[];
+   window.run=0;
+   const raf=window.requestAnimationFrame.bind(window);
+   let last=0;
+   window.requestAnimationFrame=cb=>raf(t=>{
+     const mark=performance.now();
+     window.painted=false;cb(t);
+     if(cb.name==='tick'&&window.painted){
+       if(window.run>0){
+         const frame=window.run++;
+         if(frame<=52)rows.push({frame,solve:parseFloat(document.querySelector("#ms").textContent),cpu:performance.now()-mark,interval:t-last});
+         else window.run=0;
+       }
+       last=t;
+     }
+   });
+   const ctx=HTMLCanvasElement.prototype.getContext;
+   HTMLCanvasElement.prototype.getContext=function(...a){
+     const ret=ctx.apply(this,a);
+     if(a[0]==='webgl2'){
+       window.g=ret;
+       window.gpu=ret.getExtension("EXT_disjoint_timer_query_webgl2");
+       window.queries=[];
+     }
+     return ret;
+   };
+ });
+ await p.goto(pathToFileURL(file).href);
+ await p.waitForFunction(()=>document.querySelector("#state").textContent==="Ready");
+ if(!await p.locator('#roll').count())throw Error("Supply a fitted pair");
+ if(process.argv[3]){
+   await p.selectOption('#fabric',{index:Number(process.argv[3])});
+   await p.waitForFunction(()=>!document.querySelector("#fabric").disabled);
+ }
+ console.log(b.version(),await p.evaluate(()=>{const info=g.getExtension('WEBGL_debug_renderer_info');return info?g.getParameter(info.UNMASKED_RENDERER_WEBGL):'Unknown GPU'}));
+ await p.evaluate(()=>{
+   const clear=g.clear.bind(g),disable=g.disable.bind(g);
+   let q=null;
+   g.clear=bits=>{window.painted=true;
+     if(gpu&&window.run>0&&!q){
+       q=g.createQuery();g.beginQuery(gpu.TIME_ELAPSED_EXT,q);
+     }
+     return clear(bits);
+   };
+   g.disable=x=>{
+     const ret=disable(x);
+     if(q&&x===g.BLEND){g.endQuery(gpu.TIME_ELAPSED_EXT);queries.push([window.run,q]);q=null;}
+     return ret;
+   };
+ });
+ for(const fine of [false,true]){
+   await p.locator('#fine').setChecked(fine);
+   for(const action of ['edge','patch','roll']){
+     const all=[];
+     for(let rep=0;rep<3;rep++){
+      await p.evaluate(id=>{window.rows=[];window.queries=[];document.querySelector('#'+id).click();window.run=1},action);
+      await p.waitForFunction(()=>window.run===0);
+      const measured=await p.evaluate(()=>{
+        const valid=gpu&&!g.getParameter(gpu.GPU_DISJOINT_EXT);
+        for(const [f,q] of queries){
+          if(valid&&rows[f-1]&&g.getQueryParameter(q,g.QUERY_RESULT_AVAILABLE))rows[f-1].gpu=g.getQueryParameter(q,g.QUERY_RESULT)/1e6;
+          g.deleteQuery(q);
+        }
+        return rows.slice(1,45);
+      });
+      if(rep)all.push(...measured);
+     }
+     const stats=k=>{const a=all.map(v=>v[k]).filter(Number.isFinite).sort((a,b)=>a-b);return [.5,.95].map(f=>a[Math.ceil(f*a.length)-1]?.toFixed(2)??'n/a').join('/')};
+     console.log(fine?'fine':'light',action,'n',all.length,'median/p95 ms',...['solve','cpu','gpu','interval'].map(k=>k+' '+stats(k)), 'over 23ms',all.filter(r=>r.interval>23).length);
+   }
+ }
+ } finally {await b.close()}
+})()

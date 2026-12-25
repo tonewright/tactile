@@ -13,6 +13,11 @@ pub(crate) struct Pinch {
     of: Vec<u32>,
     index: Vec<u32>,
     most: Vec<f32>,
+    // Each contact can slip while the others still hold. Keep this sparse.
+    sliding: Vec<bool>,
+    kinetic: f32,
+    total: f32,
+    lost: f32,
     off: Vec<P>,
     to: Vec<P>,
     finger: P,
@@ -51,6 +56,10 @@ impl Pinch {
             index[v as usize] = i as u32;
         }
         Some(Pinch {
+            sliding: vec![false; of.len()],
+            kinetic: 1.,
+            total: holds,
+            lost: 0.,
             of,
             index,
             most,
@@ -75,9 +84,18 @@ impl Pinch {
         (index != u32::MAX).then_some(index as usize)
     }
 
+    pub(crate) fn friction(&mut self, grip: f32, slip: f32) {
+        self.kinetic = (slip / grip).clamp(0., 1.);
+    }
+
+    pub(crate) fn slip(&self) -> f32 {
+        self.lost
+    }
+
     pub(crate) fn held(&self, j: usize, x: P) -> (P, f32) {
         let off = sub(self.to[j], x);
-        let stiff = (self.most[j] * self.firm).min(self.most[j] / norm(off).max(1e-12));
+        let limit = if self.sliding[j] { self.most[j] * self.kinetic } else { self.most[j] };
+        let stiff = (self.most[j] * self.firm).min(limit / norm(off).max(1e-12));
         (scale(off, stiff), stiff)
     }
 
@@ -108,9 +126,15 @@ impl Pinch {
     pub(crate) fn slid(&mut self, at: &[P], awake: &[bool]) {
         for (j, &v) in self.of.iter().enumerate().filter(|(_, &v)| awake[v as usize]) {
             let off = sub(at[v as usize], self.to[j]);
-            let past = norm(off) - 1.0 / self.firm;
-            if past > 0.0 {
-                let by = scale(off, past / norm(off));
+            let distance = norm(off);
+            // Yield at the static force limit and recover the static grip once
+            // the relative displacement falls inside the sliding limit.
+            let threshold = if self.sliding[j] { self.kinetic } else { 1. };
+            self.sliding[j] = distance > threshold / self.firm;
+            if self.sliding[j] {
+                let past = distance - self.kinetic / self.firm;
+                self.lost += past * (self.most[j] / self.total);
+                let by = scale(off, past / distance);
                 self.off[j] = add(self.off[j], by);
                 self.to[j] = add(self.to[j], by);
             }

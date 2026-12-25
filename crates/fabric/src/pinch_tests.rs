@@ -216,3 +216,58 @@ fn a_local_cuff_pinch_pulls_nearby_knit_without_driving_the_opposite_edge() {
         assert!((edge(&mut g) - travel - 0.03).abs() < 0.005);
     }
 }
+
+#[test]
+fn rapid_pulls_slide_more_at_lower_pressure_and_reversal_recaptures_the_patch() {
+    let (places, triangles) = tube(AROUND);
+    let sweep = |force, frame| {
+        let mut g = garment(&places, &triangles);
+        assert!(g.pinch_local(MIDDLE, force, PINCH_REACH));
+        assert_eq!(g.slip(), Some(0.));
+        held(&mut g, [0., 0., -0.15], frame, 0.12);
+        let slip = g.slip().unwrap();
+        let drop = drawn(&mut g, &places);
+        still(&mut g, frame, 0.25);
+        let at = drawn(&mut g, &places);
+        held(&mut g, [0., 0., 0.008], frame, 0.16);
+        let backed = at - drawn(&mut g, &places);
+        assert!(g.slip().unwrap() >= slip);
+        g.let_go();
+        assert_eq!(g.slip(), None);
+        (slip, drop, backed)
+    };
+    for frame in [FRAME, FAST] {
+        let weak = sweep(2., frame);
+        let strong = sweep(18., frame);
+
+        assert!(weak.0 > strong.0 && weak.1 < strong.1);
+        assert!(weak.2 > 0.003 && strong.2 > 0.003);
+    }
+}
+
+#[test]
+fn an_unloaded_pinch_does_not_wake_the_entire_tube() {
+    let (places, triangles) = tube(AROUND);
+    let mut g = garment(&places, &triangles);
+    assert!(g.pinch_local(MIDDLE, PINCH, PINCH_REACH));
+    g.step(0., FRAME, LIVE);
+    assert!(g.moving() < 100);
+}
+
+#[test]
+fn different_knits_have_distinct_responses_to_the_same_finger() {
+    let (places, triangles) = tube(AROUND);
+    let lifts = [crate::LACE, crate::SHEER, crate::FISHNET].map(|knit| {
+        let mut g = Garment::new(&places, &triangles, limb(&places, &triangles), knit, FINE, [0., 0., -1.]).unwrap();
+        assert!(g.pinch_local(MIDDLE, PINCH, PINCH_REACH));
+        held(&mut g, [0.05, 0., 0.], FRAME, 0.4);
+        let lift = g.lies()[MIDDLE].at[0] - places[MIDDLE][0];
+        let travel = g.let_go().unwrap();
+        assert!(settled(&mut g, travel) < 240);
+        assert!(g.lies().iter().all(|p| p.at.iter().all(|x| x.is_finite())));
+        lift
+    });
+
+    assert!(lifts.iter().all(|&x| x > 0.005 && x < 0.055));
+    assert!(lifts[2] > lifts[1] && lifts[1] > lifts[0], "{lifts:?}");
+}

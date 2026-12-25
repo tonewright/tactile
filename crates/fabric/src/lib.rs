@@ -13,7 +13,7 @@ mod solver;
 mod tube;
 mod weave;
 
-pub use knit::{Knit, STOCKING};
+pub use knit::{Knit, FISHNET, LACE, SHEER, STOCKING};
 pub use limb::{Limb, Ring};
 pub use solver::{Effort, LIVE};
 pub use tube::{Garment, Grain, Lies, FOLDS};

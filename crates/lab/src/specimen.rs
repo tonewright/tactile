@@ -4,6 +4,11 @@
 use tactile_fabric::{Garment, Grain, Limb, Ring, FOLDS, STOCKING};
 
 pub fn from_words(words: &[u32], fine: bool, grip: f32) -> Option<Garment> {
+    with_knit(words, fine, grip, STOCKING)
+}
+
+/// Bind a lab mesh to a material independently of its optical maps.
+pub fn with_knit(words: &[u32], fine: bool, grip: f32, mut knit: tactile_fabric::Knit) -> Option<Garment> {
     let (&[nv, nt, nr, sides], body) = words.split_at_checked(4)? else {
         return None;
     };
@@ -35,7 +40,6 @@ pub fn from_words(words: &[u32], fine: bool, grip: f32) -> Option<Garment> {
         .collect();
     let limb = Limb::new(rings, triangles.iter().map(|t| t.map(|i| places[i as usize])))?;
     let grain = if fine { FOLDS } else { Grain { round: 32, row: 0.009 } };
-    let mut knit = STOCKING;
     knit.grip *= grip;
     knit.slip *= grip;
     Garment::new(&places, &triangles, limb, knit, grain, down)

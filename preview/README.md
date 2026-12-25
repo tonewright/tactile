@@ -58,7 +58,7 @@ normal perturbations and alpha for the strength of the highlight.
 {
   "surfaces": ["left.surface", "right.surface"],
   "materials": [
-    {"name": "Lace", "thread": "thread.png", "coverage": "mask.png", "relief": "normal.png"}
+    {"name": "Lace", "knit": "lace", "thread": "thread.png", "coverage": "mask.png", "relief": "normal.png"}
   ]
 }
 ```
@@ -77,5 +77,27 @@ opening respond through knit tension. **Cuff roll** deliberately sweeps the enti
 `Garment::pinch`. Use **Zoom cuff** to inspect the gather. The fitted view estimates opacity from
 coverage, area change and viewing angle. Overlaps accumulate attenuation before shading the nearest
 surface. This approximates the inner layers with a darker thread color. Fine mode adds filtered shadows
-from a single light. Changing maps leaves material mechanics and the current state intact. The browser decodes a set on selection, so a high-resolution set may
+from a single light. Each style can select a mechanical preset via `knit` (stocking, lace, sheer or fishnet).
+Changing style, grip or resolution resets the pair. Replaying a motion reuses its fitted geometry.
+Slip is cumulative travel under the finger weighted by the load at each contact. It can exceed net
+displacement if the hand changes direction. The browser decodes a set on selection, so a high-resolution set may
 briefly pause the view. The build embeds private PNGs in the output just as it embeds the mesh.
+
+## Frame measurements
+
+The optional browser benchmark needs installed Chrome and Node with playwright-core available.
+For an isolated install, run the following in PowerShell from the repository root.
+
+```powershell
+npm install --prefix target/browser playwright-core
+$env:NODE_PATH=(Resolve-Path target/browser/node_modules).Path
+node preview/profile.cjs target/Tactile-local.html
+```
+
+Append a zero-based style index to profile a different material. The benchmark opens the packaged file
+at 1250 by 940 CSS pixels. It replays local cuff, side and full roll actions in both modes. One warm-up
+and two recorded trials per case give 88 moving frames after dropping the first frame of each trial.
+It excludes reset time. CPU covers the animation callback including physics, mapping, normal updates and
+submission. GPU uses elapsed queries over the draw passes where supported. The two can overlap.
+Intervals are browser animation timestamps between rendered frames. These include the refresh cadence.
+They do not measure display latency. Record the browser, graphics adapter, CPU, refresh rate and load.

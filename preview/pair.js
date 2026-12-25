@@ -43,7 +43,7 @@ function fittedRenderer(gl,canvas,scale,mode,orbit,program){
       await img.decode();
       return img;
     }));
-    // Replace the three maps together. The simulation and current grab survive.
+    // Replace the three maps together before resetting to the new knit.
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL,gl.NONE);
     images.forEach((img,i)=>{
       gl.activeTexture(gl.TEXTURE0+i);
@@ -206,7 +206,7 @@ async function start(){
   });
   const top=Math.max(...parts.map(p=>p.limits[1])),bottom=Math.min(...parts.map(p=>p.limits[0]));
   const length=top-bottom,view=[0,0,-.5*(top+bottom)];
-  let scale=1,zoom=1,heat=false,held=null,pointer=null,demo=null,previous=0;
+  let profile=0,scale=1,zoom=1,heat=false,held=null,pointer=null,demo=null,previous=0;
   function show(){paint.frame(parts,heat,scale,view);}
   function resize(){
     const dpr=Math.min(devicePixelRatio,2);
@@ -215,13 +215,14 @@ async function start(){
     document.querySelector(".scale i").style.width=scale*.05+"px";
     show();
   }
-  function reset(){
+  function reset(refit=true){
     demo=held=pointer=null;pin.style.display="none";
     for(const p of parts){
-      if(!p.sim.fit(+$("fine").checked,+$("friction").value))throw Error("Unable to fit stocking");
+      if(!refit)p.sim.again();
+      else if(!p.sim.dress(+$("fine").checked,+$("friction").value,profile))throw Error("Unable to fit stocking");
       p.awake=false;p.update();
     }
-    $("active").textContent="0";$("ms").textContent="—";$("state").textContent="Ready";
+    $("slip").textContent="0 mm";$("active").textContent="0";$("ms").textContent="—";$("state").textContent="Ready";
     show();
   }
   function locate(x,z,only){
@@ -251,6 +252,7 @@ async function start(){
     if(!hit)return;
     const take=roll?hit.part.sim.grab:hit.part.sim.pinch_local;
     if(!take(hit.i,+$("force").value/10))return;
+    $("slip").textContent="0 mm";
     held=hit;hit.part.awake=true;marker();$("state").textContent="Pinched";
   }
   function release(){
@@ -292,7 +294,7 @@ async function start(){
   };
   canvas.onlostpointercapture=canvas.onpointerup=canvas.onpointercancel=e=>{if(pointer?.id===e.pointerId)release();};
   window.onblur=release;
-  function home(){zoom=1;view.splice(0,3,0,0,-.5*(top+bottom));resize();reset();}
+  function home(){zoom=1;view.splice(0,3,0,0,-.5*(top+bottom));resize();reset(false);}
   function sample(edge,roll=false){
     home();
     const p=parts[0],sign=Math.sign(p.points[0]||1);
@@ -329,6 +331,7 @@ async function start(){
       p.awake=count>0;p.update();
     }
     show();marker();
+    if(held)$("slip").textContent=Math.round(held.part.sim.slip()*1000)+" mm";
     $("ms").textContent=duration.toFixed(2)+" ms";
     $("active").textContent=moving.toLocaleString();
     $("state").textContent=held?"Pinched":moving?"Settling":"At rest";
@@ -340,11 +343,12 @@ async function start(){
     async function swap(){
       select.disabled=true;
       try{
-        await paint.material(bundle.fabrics[select.selectedIndex]);
-        show();
+        const style=bundle.fabrics[select.selectedIndex];
+        await paint.material(style);
+        profile=style.knit;
       }finally{select.disabled=false;}
     }
-    select.onchange=()=>swap().catch(e=>{$("tip").textContent=e.message;});
+    select.onchange=()=>swap().then(reset).catch(e=>{$("tip").textContent=e.message;});
     await swap();
   }
   resize();reset();new ResizeObserver(resize).observe(canvas);requestAnimationFrame(tick);

@@ -48,6 +48,8 @@ pub struct Garment {
     sewn: Vec<Sewn>,
     ways: Vec<[P; 2]>,
     lain: Vec<Lies>,
+    mapped: Vec<(P, u32)>,
+    dirty: Vec<bool>,
     reach: f32,
 }
 
@@ -344,6 +346,8 @@ impl Garment {
             sewn,
             ways: out,
             lain: Vec::new(),
+            mapped: Vec::new(),
+            dirty: Vec::new(),
             reach,
         })
     }
@@ -382,7 +386,19 @@ impl Garment {
         let Some(one) = self.rides.get(place) else { return false };
         let centre = (0..3).fold([0.0; 3], |sum, c| add(sum, scale(self.weave.worn[one.of[c] as usize], one.share[c])));
         let holds = 2.0 * self.knit.grip * force;
-        self.cloth.pinch((&self.weave, &self.limb), centre, (reach, holds, self.knit.thick), self.reach, local)
+        self.cloth.pinch(
+            (&self.weave, &self.limb),
+            centre,
+            (reach, holds, self.knit.thick),
+            self.reach,
+            local.then_some((self.knit.grip, self.knit.slip)),
+        )
+    }
+
+    /// Cumulative slip in metres under the current fingertip, weighted by
+    /// contact pressure. Returns None while no patch is held.
+    pub fn slip(&self) -> Option<f32> {
+        self.cloth.slip()
     }
 
     /// The fingertip moved by `by` since the last step, in the limb's space.
@@ -403,13 +419,39 @@ impl Garment {
 
     /// Where each of its own points is, and how it has turned.
     pub fn lies(&mut self) -> &[Lies] {
-        let Garment { limb, weave, cloth, rides, under, sewn, ways: out, lain, .. } = self;
+        let Garment { limb, weave, cloth, rides, under, sewn, ways: out, lain, mapped, dirty, .. } = self;
         let at = cloth.at();
+        // Compare with the last *displayed* pose. There can be arbitrarily
+        // many steps (or a reset) between two calls. A moved corner also
+        // changes the normal and material direction at its one-ring neighbors.
+        let first = mapped.is_empty();
+        dirty.resize(at.len(), true);
+        dirty.fill(first);
+        mapped.resize(at.len(), ([0.; 3], 0));
+        let mut changed = first;
+        for (i, &point) in at.iter().enumerate() {
+            let key = (point, cloth.ring(i));
+            if !first && key != mapped[i] {
+                changed = true;
+                dirty[i] = true;
+                for &adjacent in weave.near.at(i) {
+                    dirty[adjacent as usize] = true;
+                }
+            }
+            mapped[i] = key;
+        }
+        if !changed {
+            return lain;
+        }
         ways(weave, at, out);
         sewn.iter_mut().zip(under.iter()).for_each(|(sewn, under)| *sewn = upright((limb, cloth), at, under));
         let (out, sewn) = (&*out, &*sewn);
         lain.resize(rides.len(), Lies { at: [0.0; 3], turn: [[0.0; 3]; 3] });
         lain.par_iter_mut().zip(rides.par_iter()).with_min_len(1024).for_each(|(lies, one)| {
+            // Sewn details can depend on distant folds in the same footprint.
+            if one.under == 0 && one.of.iter().all(|&v| !dirty[v as usize]) {
+                return;
+            }
             let now = one.frame(out, sewn);
             let off = (0..3).fold([0.0; 3], |sum, c| add(sum, scale(now[c], one.off[c])));
             let turn =
@@ -427,4 +469,38 @@ impl Garment {
         };
         self.weave.patches.iter().flat_map(|p| [way(p.of, p.round), way(p.of, p.along)]).fold(0.0, f32::max) - 1.0
     }
+}
+
+#[test]
+fn sparse_mapping_matches_a_fresh_projection_including_after_reset() {
+    use crate::tests::{garment, tube, AROUND, FRAME};
+    let (places, triangles) = tube(AROUND);
+    let mut g = garment(&places, &triangles).unwrap();
+    let check = |g: &mut Garment| {
+        let mut fresh = g.clone();
+        fresh.mapped.clear();
+        fresh.lain.clear();
+        assert_eq!(g.lies(), fresh.lies());
+        assert_eq!(g.lies(), fresh.lies());
+    };
+    check(&mut g);
+    assert!(g.pinch_local(8 * AROUND as usize, 10., 0.015));
+    for frame in 0..30 {
+        g.drag([0.001, 0., -0.0004]);
+        g.step(0., FRAME, crate::LIVE);
+        if frame % 4 == 0 {
+            check(&mut g);
+        }
+    }
+    let travel = g.let_go().unwrap();
+    for _ in 0..18 {
+        g.step(travel, FRAME, crate::LIVE);
+    }
+    check(&mut g);
+    g.again();
+    check(&mut g);
+    for _ in 0..8 {
+        g.step(0.06, FRAME, crate::LIVE);
+    }
+    check(&mut g);
 }
