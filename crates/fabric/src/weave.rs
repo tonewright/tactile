@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use contour_math::lanes::Four;
+use crate::Four;
 use contour_math::single::{cross, dot, norm, scale, sub, unit};
 
 use crate::knit::Knit;

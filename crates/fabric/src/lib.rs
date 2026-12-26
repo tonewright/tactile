@@ -5,6 +5,13 @@
 //! drawn tight on, slides once pushed past that grip, and lies on itself where it bunches. Lengths are metres, forces
 //! newtons, times seconds.
 
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+mod wasm;
+#[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
+use contour_math::lanes::Four;
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+use wasm::Four;
+
 mod fracture;
 pub use fracture::{Direction, Fracture, Split};
 mod knit;

@@ -459,6 +459,11 @@ impl Garment {
         self.cloth.let_go(&self.limb)
     }
 
+    /// Number of active point-triangle contacts in the most recent layer search.
+    pub fn contacts(&self) -> usize {
+        self.cloth.contacts()
+    }
+
     /// How many points of its fabric move.
     pub fn moving(&self) -> usize {
         self.cloth.moving()

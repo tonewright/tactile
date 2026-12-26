@@ -52,6 +52,11 @@ pub extern "C" fn release() -> f32 {
     })
 }
 #[no_mangle]
+pub extern "C" fn contacts() -> usize {
+    scene(|s| s.garment.contacts())
+}
+
+#[no_mangle]
 pub extern "C" fn step() -> usize {
     scene(|s| {
         s.garment.step(s.travel, 1. / 60., LIVE);

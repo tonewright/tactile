@@ -24,6 +24,16 @@ A 60 Hz host has 16.67 ms for the entire frame. Each host must set its cloth all
 Only adopt a cheaper setting after comparing lift, residual offset, fold profile and penetration using the
 same motion. Preserve a deterministic CPU reference for future accelerated paths.
 
+The Wasm lab uses four-lane SIMD for fabric forces and contact filtering. The pinned Contour version
+uses scalar lanes on Wasm, so the small intrinsic adapter lives in `tactile-fabric` behind the
+`simd128` target feature. Use Contour on other targets and for the scalar reference. Preserve reduction
+order. CI compares the two packaged builds through fold contact, fracture and release.
+
+A grid span of sleeping points can only be skipped for a sleeping triangle. A prefix count of moving
+points makes that decision constant time. Mixed spans still test each candidate. The same contacts
+and solver sweeps are required on both paths. Sample `Garment::contacts()` on demand for profiling,
+since it scans the candidate list.
+
 ## Real fabric is a product goal
 
 1. **Calibrate on intact fabric.** Record pinch force, lift, profile, slip onset and recovery against measured

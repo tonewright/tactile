@@ -2,10 +2,14 @@
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 
-const html = readFileSync(process.argv[2] ?? "target/Tactile.html", "utf8");
-const encoded = html.match(/const binary="([a-zA-Z0-9+/=]+)"/)?.[1];
-assert.ok(encoded, "missing inline Wasm module");
-const { instance: { exports: sim } } = await WebAssembly.instantiate(Buffer.from(encoded, "base64"));
+async function load(path) {
+  const html = readFileSync(path, "utf8");
+  const encoded = html.match(/const binary="([a-zA-Z0-9+/=]+)"/)?.[1];
+  assert.ok(encoded, "missing inline Wasm module");
+  const { instance } = await WebAssembly.instantiate(Buffer.from(encoded, "base64"));
+  return instance.exports;
+}
+const sim = await load(process.argv[2] ?? "target/Tactile.html");
 
 for (const fine of [0, 1]) {
   sim.reset(fine, 1);
@@ -94,5 +98,38 @@ for(const fine of [0,1]){
     assert.ok(gap()>.0005&&gap()<held);
     sim.again();
     assert.equal(sim.split_count(),0);
+  }
+}
+
+// Compare the packaged SIMD lab to the scalar reference through release and settling.
+if (process.argv[3]) {
+  const scalar = await load(process.argv[3]);
+  const bytes = s => {
+    const ptr = s.positions();
+    return Buffer.from(s.memory.buffer, ptr, 12 * s.rows() * s.around());
+  };
+  for (const fine of [0, 1]) for (const roll of [false, true]) {
+    for (const s of [sim, scalar]) {
+      s.reset(fine, 1);
+      assert.equal(s.breakable(), 1);
+      const mid = Math.floor(s.rows() / 2) * s.around();
+      assert.equal(roll ? s.grab(0, 1.5) : s.pinch_local(mid, 3.5), 1);
+    }
+    let contacts = 0;
+    for (let frame = 0; frame < 175; frame++) {
+      for (const s of [sim, scalar]) {
+        if (frame < 45) s.drag(roll ? 0 : .002, 0, roll ? -.0027 : 0);
+        if (frame === 82) s.release();
+      }
+      assert.equal(sim.step(), scalar.step());
+      assert.equal(sim.contacts(), scalar.contacts());
+      contacts += sim.contacts();
+      assert.equal(sim.slip(), scalar.slip());
+      assert.equal(sim.split_count(), scalar.split_count());
+      for (let i = 0; i < sim.split_count(); i++) assert.equal(sim.opening(i), scalar.opening(i));
+      assert.ok(bytes(sim).equals(bytes(scalar)), `position mismatch at frame ${frame}, fine=${fine}, roll=${roll}`);
+    }
+    if (roll) assert.ok(contacts > 0, "exercise contact between folds");
+    else assert.ok(sim.split_count() > 0, "exercise physical fracture");
   }
 }

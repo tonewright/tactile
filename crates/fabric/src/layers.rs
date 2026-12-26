@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 stringwright
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use contour_math::lanes::Four;
+use crate::Four;
 use contour_math::single::{cross, dot, norm, scale, sub};
 
 use crate::limb::P;
@@ -67,20 +67,20 @@ struct Room {
 struct Laid {
     point: Vec<u32>,
     axis: [Vec<f32>; 3],
-    awake: Vec<f32>,
+    awake_prefix: Vec<u32>,
 }
 
 impl Laid {
     fn sized(&mut self, len: usize) {
         self.point.resize(len, 0);
         self.axis.iter_mut().for_each(|axis| axis.resize(len + 3, 0.0));
-        self.awake.resize(len + 3, 0.0);
+        self.awake_prefix.resize(len + 1, 0);
     }
 
     fn put(&mut self, at: usize, point: u32, x: P, awake: bool) {
         self.point[at] = point;
         (0..3).for_each(|a| self.axis[a][at] = x[a]);
-        self.awake[at] = if awake { 1.0 } else { 0.0 };
+        self.awake_prefix[at + 1] = u32::from(awake);
     }
 
     fn four(&self, a: usize, at: usize) -> Four {
@@ -166,7 +166,8 @@ impl Layers {
         // candidates. The same point/triangle distance test still decides each contact.
         let (width, wide) = grid(low, high);
         let cell = |p: P| -> [usize; 3] {
-            std::array::from_fn(|a| (((p[a] - low[a]) / width[a]).max(0.0) as usize).min(wide[a] - 1))
+            // Conversion to usize already saturates negative offsets at zero.
+            std::array::from_fn(|a| (((p[a] - low[a]) / width[a]) as usize).min(wide[a] - 1))
         };
         let Room { cells, first, next, held, spans, found } = &mut self.room;
         cells.clear();
@@ -185,6 +186,13 @@ impl Layers {
             *at += 1;
         }
 
+        // The candidates of one grid span are contiguous. Sleeping
+        // triangles can skip every span containing only sleeping points.
+        let mut sum = 0;
+        for value in &mut held.awake_prefix[1..] {
+            sum += *value;
+            *value = sum;
+        }
         found.clear();
         let corners = |patch: u32| weave.patches[patch as usize].of.map(|v| x[v as usize]);
         for (t, patch) in weave.patches.iter().enumerate() {
@@ -192,8 +200,12 @@ impl Layers {
             let centre: P = std::array::from_fn(|a| (p[0][a] + p[1][a] + p[2][a]) / 3.0);
             let grown =
                 p.map(|c| std::array::from_fn::<f32, 3, _>(|a| centre[a] + (1.0 + 3.0 * PAST) * (c[a] - centre[a])));
-            let least: P = std::array::from_fn(|a| grown[0][a].min(grown[1][a]).min(grown[2][a]) - reach);
-            let most: P = std::array::from_fn(|a| grown[0][a].max(grown[1][a]).max(grown[2][a]) + reach);
+            // The solver supplies finite positions. Comparisons avoid a
+            // libm min/max call per axis and corner on WebAssembly.
+            let min = |x: f32, y: f32| if x < y { x } else { y };
+            let max = |x: f32, y: f32| if x > y { x } else { y };
+            let least: P = std::array::from_fn(|a| min(min(grown[0][a], grown[1][a]), grown[2][a]) - reach);
+            let most: P = std::array::from_fn(|a| max(max(grown[0][a], grown[1][a]), grown[2][a]) + reach);
             if (0..3).any(|a| most[a] < low[a] || least[a] > high[a]) {
                 continue;
             }
@@ -205,7 +217,7 @@ impl Layers {
                 for j in least[1]..=most[1] {
                     let row = (i * wide[1] + j) * wide[2];
                     let (a, b) = (first[row + least[2]] as usize, first[row + most[2] + 1] as usize);
-                    if a < b {
+                    if a < b && (moves || all.awake_prefix[b] != all.awake_prefix[a]) {
                         spans.push((a, b));
                     }
                 }
@@ -230,14 +242,11 @@ impl Layers {
                         & least.below(one)
                         & least.below(two);
                     kept &= (1 << (b - four).min(4)) - 1;
-                    if !moves {
-                        kept &= Four::all(0.5).below(Four::of(all.awake[four..four + 4].try_into().unwrap()));
-                    }
                     while kept != 0 {
                         let lane = kept.trailing_zeros() as usize;
                         kept &= kept - 1;
                         let (v, at) = (all.point[four + lane], std::array::from_fn(|k| all.axis[k][four + lane]));
-                        if beside(v) {
+                        if (!moves && !awake[v as usize]) || beside(v) {
                             continue;
                         }
                         let off = sub(at, plane.from);
@@ -274,6 +283,10 @@ impl Layers {
             }
         }
 
+        if found.is_empty() {
+            self.forget();
+            return;
+        }
         counted(x.len(), &mut self.first, next, || found.iter().map(|pair| pair.point));
         self.pairs.clear();
         self.pairs.extend_from_slice(found);

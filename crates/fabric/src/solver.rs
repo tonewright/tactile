@@ -5,7 +5,7 @@
 //! Liu, Yang and Yuksel, *Vertex Block Descent*, 2024), from the hand down, so that a pull reaches the whole piece in a
 //! sweep.
 
-use contour_math::lanes::Four;
+use crate::Four;
 use contour_math::single::{add, dot, norm, scale, sub};
 
 use crate::knit::Knit;
@@ -111,6 +111,9 @@ struct Skin {
     down: f32,
     floor: f32,
     rub: f32,
+    // These terms stay constant for every sweep of this substep.
+    heavy: f32,
+    target: f32,
 }
 
 type Own = ([f32; 3], [f32; 6]);
@@ -242,6 +245,10 @@ impl Cloth {
     /// The limb's ring a point is over.
     pub fn ring(&self, point: usize) -> u32 {
         self.ring[point]
+    }
+
+    pub(crate) fn contacts(&self) -> usize {
+        self.layers.pairs.iter().filter(|pair| pair.on).count()
     }
 
     /// How many points move.
@@ -410,20 +417,24 @@ impl Cloth {
             false => self.layers.find(weave, &self.at, (knit.thick + LOOK, knit.thick + MEETS), &self.awake),
         }
         self.before.copy_from_slice(&self.at);
+        let hand = self.hand_holds();
         for v in (0..n).filter(|&v| self.awake[v]) {
             let on = limb.over(self.at[v], self.ring[v]);
-            let rub = match ((self.held[v] && self.hand_holds()) || self.homing(), norm(self.speed[v]) > 0.002) {
+            let rub = match ((self.held[v] && hand) || self.homing(), norm(self.speed[v]) > 0.002) {
                 (true, _) => 0.0,
                 (_, false) => knit.grip,
                 (_, true) => knit.slip,
             };
             let floor = self.fit[v] * (1.0 - (on.down - self.down[v]).abs() / FITTED).max(0.0);
             self.ring[v] = on.ring;
+            let down = on.down - dot(on.way, self.at[v]);
             self.skin[v] = Skin {
                 normal: on.normal,
                 out: on.out - dot(on.normal, self.at[v]),
                 way: on.way,
-                down: on.down - dot(on.way, self.at[v]),
+                down,
+                heavy: weave.mass[v].max(1e-9) / (h * h),
+                target: if hand { self.swept(v, self.hand) - down } else { 0. },
                 floor,
                 rub,
             };
@@ -474,7 +485,7 @@ impl Cloth {
         for v in (0..n).filter(|&v| self.awake[v]) {
             let gone = sub(self.at[v], self.before[v]);
             self.speed[v] = scale(gone, (1.0 / h) / (1.0 + DRAG * set * h));
-            let Skin { normal, out, floor, rub, way, down } = self.skin[v];
+            let Skin { normal, out, floor, rub, way, down, .. } = self.skin[v];
             self.along[v] = down + dot(way, self.at[v]);
             let press = PUSH * (floor - out - dot(normal, self.at[v])).max(0.0);
             let off = sub(self.at[v], self.grip[v]);
@@ -550,7 +561,7 @@ impl Cloth {
 
     fn solve(&self, weave: &Weave, knit: &Knit, v: usize, h: f32) -> P {
         let x = self.at[v];
-        let heavy = weave.mass[v].max(1e-9) / (h * h);
+        let heavy = self.skin[v].heavy;
         let mut own = (scale(sub(self.toward[v], x), heavy), [heavy, 0.0, 0.0, heavy, 0.0, heavy]);
         self.pulled(weave, knit, v, &mut own);
         let (on, area) = (&self.skin[v], weave.area[v]);
@@ -564,14 +575,16 @@ impl Cloth {
                 own.1[at] += firm;
             }
         }
-        let short = self.swept(v, self.hand) - on.down - dot(on.way, x);
         if let Some((by, stiff)) = self.pinch.as_ref().and_then(|pinch| pinch.of(v).map(|j| pinch.held(j, x))) {
             own.0 = add(own.0, by);
             for at in [0, 3, 5] {
                 own.1[at] += stiff;
             }
-        } else if self.hand_holds() && (self.held[v] || short > 0.0 && self.hand > 0.0) {
-            pushed(&mut own, on.way, HAND * short, HAND);
+        } else if self.hand_holds() {
+            let short = on.target - dot(on.way, x);
+            if self.held[v] || short > 0. && self.hand > 0. {
+                pushed(&mut own, on.way, HAND * short, HAND);
+            }
         }
         let deep = on.floor - on.out - dot(on.normal, x);
         if deep > 0.0 {

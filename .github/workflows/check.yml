@@ -43,12 +43,15 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           rustup target add wasm32-unknown-unknown
+          python3 preview/build.py --scalar
+          cp target/Tactile.html target/Tactile-scalar.html
           python3 preview/build.py
           node --check preview/lab.js
           node --check preview/pair.js
+          node preview/check-surface.mjs
           node --check preview/tears.js
           node --check preview/render.js
-          node preview/check.mjs
+          node preview/check.mjs target/Tactile.html target/Tactile-scalar.html
       - name: Record reference timings
         if: runner.os == 'Linux'
         run: cargo run --release --locked -p tactile-lab --example measure

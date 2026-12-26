@@ -26,6 +26,7 @@ def swatches(path):
 
 cli = argparse.ArgumentParser()
 cli.add_argument("--pair", nargs=2, type=Path, help="Local fitted left and right specimens")
+cli.add_argument("--scalar", action="store_true", help="Build for Wasm engines without SIMD")
 cli.add_argument("--swatches", type=Path, help="Local surface bindings and PNG map sets for a fitted pair")
 args = cli.parse_args()
 if args.swatches and not args.pair:
@@ -35,8 +36,20 @@ bundle = swatches(args.swatches) if args.swatches else None
 here = Path(__file__).resolve().parent
 os.chdir(here.parent)
 target = Path(os.environ.get("CARGO_TARGET_DIR", "target"))
+# Set the feature only for the lab target, leaving other Cargo consumers alone.
+build_env = os.environ.copy()
+flags = "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS"
+feature = "-simd128" if args.scalar else "+simd128"
+if "CARGO_ENCODED_RUSTFLAGS" in build_env:
+    flags = "CARGO_ENCODED_RUSTFLAGS"
+    sep = "\x1f"
+else:
+    if "RUSTFLAGS" in build_env:
+        flags = "RUSTFLAGS"
+    sep = " "
+build_env[flags] = sep.join(filter(None, (build_env.get(flags), "-C", f"target-feature={feature}")))
 subprocess.run(["cargo", "build", "--locked", "--release", "--target",
-                "wasm32-unknown-unknown", "-p", "tactile-lab"], check=True)
+                "wasm32-unknown-unknown", "-p", "tactile-lab"], check=True, env=build_env)
 binary = target / "wasm32-unknown-unknown/release/tactile_lab.wasm"
 html = (here / "lab.html").read_text(encoding="utf-8")
 for name in ("style.css", "lab.js", "render.js"):

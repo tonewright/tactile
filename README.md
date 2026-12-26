@@ -13,8 +13,11 @@ rustup target add wasm32-unknown-unknown --toolchain 1.95.0
 python preview/build.py
 ```
 
-Open `target/Tactile.html` in a WebGL 2 browser. It works offline. Grab the edge to gather the cuff, or pull
-outward near a silhouette and let go. Compare the same motion with different grip and pressure. **Stretch**
+Open `target/Tactile.html` in a WebGL 2 browser with WebAssembly SIMD. For older engines build with
+`python preview/build.py --scalar`. Both versions work offline.
+
+Grab the edge to gather the cuff, or pull outward near a silhouette and let go.
+Compare the same motion with different grip and pressure. **Stretch**
 shows local area change. **Solver** measures the WebAssembly step alone. The readout retains the last
 active frame while the simulation sleeps.
 

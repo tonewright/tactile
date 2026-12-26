@@ -1,4 +1,22 @@
 // Optional local lab. The two sides have independent solver state and share a single depth buffer.
+// Keep face offsets in draw order. The renderer needs a list per UV vertex,
+// while fracture needs a list per simulation input across all its UV islands.
+function faceIndex(indices,count,binding){
+  const first=new Uint32Array(count+1);
+  const point=v=>binding?binding[v]:v;
+  for(const v of indices){
+    const a=point(v);
+    if(a<count)first[a+1]++;
+  }
+  for(let i=1;i<=count;i++)first[i]+=first[i-1];
+  const next=first.slice(),incident=new Uint32Array(first[count]);
+  for(let i=0;i<indices.length;i++){
+    const a=point(indices[i]);
+    if(a<count)incident[next[a]++]=i-i%3;
+  }
+  return {first,incident};
+}
+
 function fittedRenderer(gl,canvas,scale,mode,orbit,program){
   const mapped=gl.getUniformLocation(program,"mapped");
   const torn=gl.getUniformLocation(program,"torn");
@@ -66,8 +84,64 @@ function fittedRenderer(gl,canvas,scale,mode,orbit,program){
     for(let i=0;i<3;i++){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,3,gl.FLOAT,false,36,i*12);}
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);
+    // A small pull changes the normals of its one-ring neighbors too.
+    // Keep incident faces in draw order for the same rounded sums as a
+    // full update. Face IDs stay stable when a split collapses triangles.
+    const count=coord?points.length/3:0;
+    const {first,incident}=coord?faceIndex(indices,count):{};
+    const affected=new Uint8Array(count),changed=new Uint32Array(Math.floor(count/8));
+    let full=true;
+    function sparse(p){
+      let n=0;
+      for(let v=0,i=0;v<p.length;v+=3,i+=9){
+        if(p[v]===data[i]&&p[v+1]===data[i+1]&&p[v+2]===data[i+2])continue;
+        if(n===changed.length)return false;
+        changed[n++]=v/3;
+      }
+      if(!n)return true;
+      affected.fill(0);
+      for(let i=0;i<n;i++){
+        const v=changed[i];
+        affected[v]=1;
+        for(let j=first[v];j<first[v+1];j++){
+          const k=incident[j];
+          affected[indices[k]]=affected[indices[k+1]]=affected[indices[k+2]]=1;
+        }
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER,vbo);
+      // Merge nearby runs and bound driver calls even on scattered UVs.
+      const gap=Math.ceil(count/12);
+      let from=-1,last=-1;
+      for(let v=0;v<count;v++){
+        if(!affected[v])continue;
+        if(from>=0&&v-last>gap){
+          gl.bufferSubData(gl.ARRAY_BUFFER,36*from,data,9*from,9*(last-from+1));
+          from=-1;
+        }
+        if(from<0)from=v;
+        last=v;
+        let sx=0,sy=0,sz=0,area=0;
+        for(let j=first[v];j<first[v+1];j++){
+          const k=incident[j],a=indices[k]*3,b=indices[k+1]*3,c=indices[k+2]*3;
+          if(a===b)continue;
+          const x=p[b]-p[a],y=p[b+1]-p[a+1],z=p[b+2]-p[a+2];
+          const dx=p[c]-p[a],dy=p[c+1]-p[a+1],dz=p[c+2]-p[a+2];
+          const nx=y*dz-z*dy,ny=z*dx-x*dz,nz=x*dy-y*dx;
+          sx=Math.fround(sx+nx);sy=Math.fround(sy+ny);sz=Math.fround(sz+nz);
+          area=Math.fround(area+Math.sqrt(nx*nx+ny*ny+nz*nz));
+        }
+        const d=1/(Math.sqrt(sx*sx+sy*sy+sz*sz)||1),i=9*v;
+        data[i]=p[3*v];data[i+1]=p[3*v+1];data[i+2]=p[3*v+2];
+        data[i+3]=sx*d;data[i+4]=sy*d;data[i+5]=sz*d;
+        data[i+8]=area/(baseArea[v]||1);
+      }
+      gl.bufferSubData(gl.ARRAY_BUFFER,36*from,data,9*from,9*(last-from+1));
+      return true;
+    }
     // Area-weighted normals and the area change relative to the authored surface.
     function update(p,initial=false){
+      if(!full&&coord&&sparse(p))return;
+      full=false;
       for(let v=0,i=0;v<p.length;v+=3,i+=9){
         data[i]=p[v];data[i+1]=p[v+1];data[i+2]=p[v+2];
         data[i+3]=data[i+4]=data[i+5]=data[i+8]=0;
@@ -152,6 +226,7 @@ function fittedRenderer(gl,canvas,scale,mode,orbit,program){
     }
     const intactArea=coord?baseArea.slice():null;
     function topology(changed){
+      full=true;
       gl.bindVertexArray(vao);
       if(!changed){
         baseArea.set(intactArea);
@@ -181,13 +256,13 @@ function fittedRenderer(gl,canvas,scale,mode,orbit,program){
       gl.drawElements(gl.TRIANGLES,indices.length,gl.UNSIGNED_INT,0);
     }};
   }
-  function frame(parts,heat,px,view){
+  function frame(parts,heat,projection,view){
     gl.uniform3fv(orbit,view);
     const shade=!!bundle&&!heat&&$("fine").checked;
     if(shade)shadows(parts);
     gl.uniform1i(shadowEnabled,+shade);
     gl.viewport(0,0,canvas.width,canvas.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-    gl.uniform2f(scale,2*px/canvas.clientWidth,2*px/canvas.clientHeight);
+    gl.uniform2fv(scale,projection);
     for(const p of parts)p.support.draw(-1);
     const layers=bundle&&!heat;
     gl.enable(gl.BLEND);
@@ -265,17 +340,8 @@ function specimen(bytes,sim,renderer,source){
     }
     visible=new Uint32Array(ix);
   }
-  // A render vertex can occur on multiple UV islands. Map each bound
-  // simulation input to all its incident render faces once at fit time.
-  const intact=visible.slice(),starts=new Uint32Array(nv+1);
-  const binding=i=>source?source.binding[i]:i;
-  for(const v of visible){const a=binding(v);if(a<nv)starts[a+1]++;}
-  for(let i=1;i<=nv;i++)starts[i]+=starts[i-1];
-  const next=starts.slice(),incident=new Uint32Array(starts[nv]);
-  for(let i=0;i<visible.length;i++){
-    const a=binding(visible[i]);
-    if(a<nv)incident[next[a]++]=i-i%3;
-  }
+  const intact=visible.slice();
+  const {first:starts,incident}=faceIndex(visible,nv,source?.binding);
   const cloth=renderer.put(rest,visible,uv);
   const support=renderer.put(skin,faces);
   const p={cloth,support,sim,points:positions.slice(),limits,low,high,awake:false};
@@ -362,6 +428,7 @@ function specimen(bytes,sim,renderer,source){
 
 async function start(){
   const canvas=document.querySelector("canvas"),pin=document.querySelector(".pin");
+  pin.style.left=pin.style.top="50%";
   const paint=renderer(canvas,0,0,true);
   const decode=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
   const module=await WebAssembly.compile(decode(binary));
@@ -373,13 +440,15 @@ async function start(){
   const top=Math.max(...parts.map(p=>p.limits[1])),bottom=Math.min(...parts.map(p=>p.limits[0]));
   const length=top-bottom,view=[0,0,-.5*(top+bottom)];
   let profile=0,scale=1,zoom=1,heat=false,held=null,pointer=null,demo=null,previous=0;
-  function show(){repaint=false;paint.frame(parts,heat,scale,view);}
+  const projection=new Float32Array(2);
+  function show(){repaint=false;paint.frame(parts,heat,projection,view);}
   let repaint=false;
   const tears=bundle?tearTools(parts,module,()=>{repaint=true;}):null;
   function resize(){
-    const dpr=Math.min(devicePixelRatio,2);
-    canvas.width=canvas.clientWidth*dpr;canvas.height=canvas.clientHeight*dpr;
-    scale=zoom*Math.min(canvas.clientWidth/.57,canvas.clientHeight/(length*1.28));
+    const dpr=Math.min(devicePixelRatio,2),w=canvas.clientWidth,h=canvas.clientHeight;
+    canvas.width=w*dpr;canvas.height=h*dpr;
+    scale=zoom*Math.min(w/.57,h/(length*1.28));
+    projection[0]=2*scale/w;projection[1]=2*scale/h;
     document.querySelector(".scale i").style.width=scale*.05+"px";
     show();
   }
@@ -415,8 +484,10 @@ async function start(){
   function marker(){
     if(!held)return;
     const p=held.part.points,k=held.i*3;
-    pin.style.display="block";pin.style.left=(canvas.clientWidth/2+scale*(view[1]+p[k]*Math.cos(view[0])-p[k+1]*Math.sin(view[0])))+"px";
-    pin.style.top=(canvas.clientHeight/2-scale*(view[2]+p[k+2]))+"px";
+    const x=scale*(view[1]+p[k]*Math.cos(view[0])-p[k+1]*Math.sin(view[0]));
+    const y=-scale*(view[2]+p[k+2]);
+    pin.style.display="block";
+    pin.style.transform="translate(-50%,-50%) translate("+x+"px,"+y+"px)";
   }
   function grab(hit,roll=false,force=+$("force").value){
     if(!hit)return;
@@ -579,4 +650,4 @@ async function start(){
   }
   resize();reset();new ResizeObserver(resize).observe(canvas);requestAnimationFrame(tick);
 }
-start().catch(e=>{$("state").textContent="Unavailable";$("tip").textContent=e.message;console.error(e)});
+if(typeof document!=="undefined")start().catch(e=>{$("state").textContent="Unavailable";$("tip").textContent=e.message;console.error(e)});

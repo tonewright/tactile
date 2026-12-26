@@ -1,6 +1,9 @@
 # Knit lab
 
 `python preview/build.py` embeds the release Wasm module and WebGL 2 view in one HTML file.
+The default build uses SIMD. Pass `--scalar` for the reference build. To compare them, save the
+scalar output as `target/Tactile-scalar.html`, rebuild normally, then run
+`node preview/check.mjs target/Tactile.html target/Tactile-scalar.html`.
 There is no server, runtime package install or network request. The generated synthetic example is
 suitable for regression tests. Use Side pull and Cuff roll to replay a motion at fixed simulation steps.
 At low frame rates the replay slows down. Fine simulation uses 48 samples around and a 6.5 mm row pitch.
@@ -99,8 +102,20 @@ at 1250 by 940 CSS pixels. It replays local cuff, side and full roll actions in 
 and two recorded trials per case give 88 moving frames after dropping the first frame of each trial.
 It excludes reset time. CPU covers the animation callback including physics, mapping, normal updates and
 submission. GPU uses elapsed queries over the draw passes where supported. The two can overlap.
+The buffer column sums `bufferSubData` payloads in KiB per callback, including changes to indices
+and yarn ends. It excludes texture uploads and allocation.
 Intervals are browser animation timestamps between rendered frames. These include the refresh cadence.
 They do not measure display latency. Record the browser, graphics adapter, CPU, refresh rate and load.
+
+### Updating the render mesh
+
+For pulls moving up to one eighth of the mapped vertices, the renderer recalculates normals and
+areas only for moved vertices and their immediate neighbors. It stores face lists at fitting time
+and sums in the original triangle order. Nearby ranges are merged to bound vertex uploads to 12
+calls per piece. A split, repair or wider movement uses a full refresh. At rest an unchanged mesh
+needs no vertex upload. Run `node preview/check-surface.mjs` to compare the resulting buffer bytes
+with a full refresh across deformation, cutting and repair. Pass a local `.surface` path to exercise
+a particular mesh.
 
 ## Pulling a hole in the fitted pair
 
@@ -130,7 +145,7 @@ It checks that only the second run opens a hole. Run the native force sweep with
 `-- local/left-welt.bin` for a fitted leg. It reports first failure frame, split count,
 peak and residual gap, slip, ordinary moving solver median/p95 and the worst split step.
 
-### Reference run for physical tearing
+### Reference run for physical tearing at `e901c6a`
 
 Chrome 159 (ANGLE D3D11), RTX 4090, i9-13900KF, release Wasm on one browser thread,
 separate optical worker, shared machine, 1250 × 940, first fitted lace style. Each cell gives
@@ -147,3 +162,42 @@ The first worker fit and reset are outside these warm measurements.
 The torn motion changes the number of moving points. These are end-to-end comparisons of
 the two callback workloads. The existing Fine full cuff roll still took 16.50 / 21.50 ms
 on the CPU. Frame intervals for the hard pull reached about 21 ms at p95 in both modes.
+
+### SIMD and partial mesh updates
+
+Two comparisons with `e901c6a` on the same machine and fitted pair as above. Each column gives
+median / p95 CPU callback time in milliseconds over 88 moving frames. The first run used the old
+build first. The second started with the optimized lab after cleanup of the face indexing code.
+Background load varied. Both runs kept the same physics, material, shadow and resolution settings.
+The hard pull uses 25 N with fracture enabled.
+
+| Motion | Previous 1 | Optimized 1 | Previous 2 | Optimized 2 |
+| --- | ---: | ---: | ---: | ---: |
+| Light cuff pinch | 2.50 / 3.90 | 2.20 / 2.60 | 2.10 / 3.20 | 1.20 / 2.10 |
+| Light side pull | 2.40 / 3.40 | 1.80 / 3.00 | 2.10 / 3.50 | 1.10 / 2.20 |
+| Light cuff roll | 7.30 / 10.40 | 6.60 / 7.80 | 7.80 / 9.60 | 4.20 / 5.80 |
+| Light intact control | 2.50 / 4.90 | 1.90 / 2.70 | 2.40 / 3.80 | 1.00 / 1.50 |
+| Light hard pull | 3.10 / 5.20 | 2.40 / 4.10 | 2.70 / 5.00 | 1.50 / 2.40 |
+| Fine cuff pinch | 3.90 / 6.20 | 2.30 / 4.80 | 3.90 / 6.20 | 1.40 / 2.70 |
+| Fine side pull | 3.30 / 5.20 | 2.10 / 3.90 | 3.10 / 4.50 | 1.00 / 2.10 |
+| Fine cuff roll | 15.90 / 22.20 | 10.60 / 14.40 | 15.70 / 21.40 | 6.90 / 11.30 |
+| Fine intact control | 3.50 / 5.50 | 2.00 / 3.40 | 3.30 / 5.60 | 1.30 / 1.90 |
+| Fine hard pull | 5.30 / 8.10 | 3.40 / 5.20 | 4.60 / 7.60 | 1.90 / 3.00 |
+
+On the Fine hard pull, median buffer traffic dropped from 574 to 148 KiB per moving frame.
+Split frames still refresh the full mesh and can reach 657 KiB at p95 across the motion.
+The full roll still uploads 573 KiB. Its Fine solver p95 fell from 18.7 to 8.9 ms in the
+second comparison. The optimized roll's frame interval p95 was about 21 ms on the 144 Hz display.
+Allow time for browser scheduling and presentation in addition to the measured callback.
+
+A separate Node replay checked every mapped position against the previous release build for
+175 frames per action (cuff pinch, side pull, roll and hard pull) at both resolutions. All
+1,400 frames matched byte for byte. The Fine roll had 1,099 / 3,648 moving points and
+502 / 978 active contacts (median / p95 over the 45 drag steps). The Fine hard pull had
+280 / 596 moving points and 0 / 0 active layer contacts.
+
+For native Rust, the fitted `measure` example used the same i9, a release build, one Rayon thread
+and affinity to one logical CPU. Two runs in opposite order gave Fine side drag solver medians
+of 0.24–0.25 ms before and 0.20 ms after, with p95 of 3.55–3.59 and 3.41–3.46 ms respectively.
+Fine edge drag p95 changed little (4.18–4.20 to 4.04–4.17 ms). Native builds already use
+Contour's four-lane implementation on x86-64.

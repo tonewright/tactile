@@ -15,11 +15,11 @@ const {pathToFileURL}=require('node:url');
    let last=0;
    window.requestAnimationFrame=cb=>raf(t=>{
      const mark=performance.now();
-     window.painted=false;cb(t);
+     window.painted=false;window.bytes=0;cb(t);
      if(cb.name==='tick'&&window.painted){
        if(window.run>0){
          const frame=window.run++;
-         if(frame<=52)rows.push({frame,solve:parseFloat(document.querySelector("#ms").textContent),cpu:performance.now()-mark,interval:t-last});
+         if(frame<=52)rows.push({frame,bytes:window.bytes/1024,solve:parseFloat(document.querySelector("#ms").textContent),cpu:performance.now()-mark,interval:t-last});
          else window.run=0;
        }
        last=t;
@@ -45,6 +45,11 @@ const {pathToFileURL}=require('node:url');
  }
  console.log(b.version(),await p.evaluate(()=>{const info=g.getExtension('WEBGL_debug_renderer_info');return info?g.getParameter(info.UNMASKED_RENDERER_WEBGL):'Unknown GPU'}));
  await p.evaluate(()=>{
+   const upload=g.bufferSubData.bind(g);
+   g.bufferSubData=(target,offset,data,...range)=>{
+     window.bytes+=range[1]?range[1]*data.BYTES_PER_ELEMENT:data.byteLength;
+     return upload(target,offset,data,...range);
+   };
    const clear=g.clear.bind(g),disable=g.disable.bind(g);
    let q=null;
    g.clear=bits=>{window.painted=true;
@@ -83,7 +88,7 @@ const {pathToFileURL}=require('node:url');
       if(rep)all.push(...measured);
      }
      const stats=k=>{const a=all.map(v=>v[k]).filter(Number.isFinite).sort((a,b)=>a-b);return [.5,.95].map(f=>a[Math.ceil(f*a.length)-1]?.toFixed(2)??'n/a').join('/')};
-     console.log(fine?'fine':'light',action,'n',all.length,'median/p95 ms',...['solve','cpu','gpu','interval'].map(k=>k+' '+stats(k)), 'over 23ms',all.filter(r=>r.interval>23).length);
+     console.log(fine?'fine':'light',action,'n',all.length,'median/p95 ms',...['solve','cpu','gpu','interval'].map(k=>k+' '+stats(k)), 'buffers KiB '+stats('bytes'),'over 23ms',all.filter(r=>r.interval>23).length);
    }
  }
  } finally {await b.close()}
