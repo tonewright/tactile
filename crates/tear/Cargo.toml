@@ -1,0 +1,14 @@
+[package]
+name = "tactile-tear"
+description = "Rest-surface holes, runs and incremental damage for knitted fabric"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+contour-math.workspace = true
+contour-sparse.workspace = true
+contour-falloff.workspace = true
+union-find.workspace = true
+rayon.workspace = true

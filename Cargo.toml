@@ -11,6 +11,9 @@ repository = "https://github.com/tonewright/tactile"
 
 [workspace.dependencies]
 contour-math = { git = "https://github.com/tonewright/contour", rev = "f4bcca7985e745bc739736038b2a4dbb3ae67b23" }
+contour-sparse = { git = "https://github.com/tonewright/contour", rev = "f4bcca7985e745bc739736038b2a4dbb3ae67b23" }
+contour-falloff = { git = "https://github.com/tonewright/contour", rev = "f4bcca7985e745bc739736038b2a4dbb3ae67b23" }
+tactile-tear = { path = "crates/tear" }
 union-find = { path = "crates/union-find" }
 tactile-cut = { path = "crates/cut" }
 tactile-touch = { path = "crates/touch" }

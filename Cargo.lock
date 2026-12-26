@@ -3,7 +3,17 @@
 version = 4
 
 [[package]]
+name = "contour-falloff"
+version = "0.1.0"
+source = "git+https://github.com/tonewright/contour?rev=f4bcca7985e745bc739736038b2a4dbb3ae67b23#f4bcca7985e745bc739736038b2a4dbb3ae67b23"
+
+[[package]]
 name = "contour-math"
+version = "0.1.0"
+source = "git+https://github.com/tonewright/contour?rev=f4bcca7985e745bc739736038b2a4dbb3ae67b23#f4bcca7985e745bc739736038b2a4dbb3ae67b23"
+
+[[package]]
+name = "contour-sparse"
 version = "0.1.0"
 source = "git+https://github.com/tonewright/contour?rev=f4bcca7985e745bc739736038b2a4dbb3ae67b23#f4bcca7985e745bc739736038b2a4dbb3ae67b23"
 
@@ -104,6 +114,17 @@ dependencies = [
  "tactile-fabric",
  "tactile-fixtures",
  "tactile-touch",
+ "union-find",
+]
+
+[[package]]
+name = "tactile-tear"
+version = "0.1.0"
+dependencies = [
+ "contour-falloff",
+ "contour-math",
+ "contour-sparse",
+ "rayon",
  "union-find",
 ]
 
