@@ -101,3 +101,19 @@ It excludes reset time. CPU covers the animation callback including physics, map
 submission. GPU uses elapsed queries over the draw passes where supported. The two can overlap.
 Intervals are browser animation timestamps between rendered frames. These include the refresh cadence.
 They do not measure display latency. Record the browser, graphics adapter, CPU, refresh rate and load.
+
+## Trying a run on the fitted pair
+
+With authored UVs supplied by `--swatches`, choose **Sample tear** to zoom to a run or choose
+**Tear** and tap the fabric. Drag up to 80 mm from the initial press to widen the hole and
+extend its ladders through five further stages. The lab uses a distance gesture for
+repeatability. The trigger does not measure stress. **Grab** stretches the marked fabric.
+**Clear** repairs it in place. Reset pair and changing material remove marks. Replays, grip
+changes and resolution changes preserve them.
+
+Opening the tool starts a worker from the inline page. The worker solves the rest directions
+once per side and returns changed pixel rectangles. It serializes edits and clears. Old replies
+are ignored after reset. The display uploads patches and refreshes mipmaps once per dirty
+leg per draw. Hover over the tear count to see the last worker time and transfer size.
+Only the supplied fitted surface has an authored UV atlas. The synthetic sleeve and pairs
+without swatches retain their motion controls.

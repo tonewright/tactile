@@ -52,6 +52,8 @@ function renderer(canvas,n,rows,pair=false) {
     uniform sampler2D shadowMap;
     uniform bool shadowEnabled;
     uniform bool mapped;
+    uniform bool torn;
+    uniform sampler2D damageMap;
     uniform sampler2D threadMap,coverageMap,reliefMap;
     in float height;
     uniform highp int mode;
@@ -71,9 +73,26 @@ function renderer(canvas,n,rows,pair=false) {
       }
       return shade/9.;
     }
+    // Red encodes signed distance across an 8 mm rim. At grazing angles or
+    // far away, blend thread rows to their mean coverage to avoid shimmer.
+    vec2 surviving(){
+      vec4 field=texture(damageMap,uv.xy);
+      float dist=(.5-field.r)*8.;
+      float pixelWidth=max(.05,fwidth(dist));
+      float cloth=clamp(.5+dist/pixelWidth,0.,1.);
+      float edge=cloth-clamp(.5+(dist-.55)/pixelWidth,0.,1.);
+      float left=1.-field.b;
+      float rate=1./max(fwidth(field.g),.001);
+      float row=min(left*rate,clamp(.5+(.5*left-abs(field.g-.5))*rate,0.,1.));
+      float rows=mix(row,left,smoothstep(.30,.86,fwidth(field.g)));
+      float body=mix(left,rows,.88*smoothstep(.30,.58,field.b));
+      float caught=rows*smoothstep(.8,.84,field.b);
+      return vec2(clamp(mix(caught,body,cloth)+.4*edge,0.,1.),edge);
+    }
     void main(){
+      vec2 yarnLeft=torn?surviving():vec2(1.,0.);
       if(mode==4){
-        if(texture(coverageMap,uv.xy).a<.45)discard;
+        if(texture(coverageMap,uv.xy).a*yarnLeft.x<.45)discard;
         pixel=vec4(0.);return;
       }
       vec3 n=normalize(norm);
@@ -84,12 +103,14 @@ function renderer(canvas,n,rows,pair=false) {
       float rim=pow(1.-abs(n.y),3.);
       vec3 base=(pair?vec3(.89,.715,.625):vec3(.69,.66,.61))*(.77+.27*side)+.04*sheen;
       if(mode<0){pixel=vec4(base*(1.-.22*occlusion()),1.);return;}
+      if(torn && yarnLeft.x<.003)discard;
       if(mapped && mode!=1){
-        float opacity=texture(coverageMap,uv.xy).a;
+        float opacity=texture(coverageMap,uv.xy).a*yarnLeft.x;
+        opacity=mix(opacity,1.,.52*yarnLeft.y*yarnLeft.x);
         if(opacity<.003)discard;
         if(mode==3){pixel=vec4(0.);return;}
         float opticalPath=1./(max(.22,abs(n.y))*clamp(uv.z,.5,4.));
-        vec3 thread=texture(threadMap,uv.xy).rgb;
+        vec3 thread=texture(threadMap,uv.xy).rgb*(1.-.33*yarnLeft.y);
         if(mode==2){
           // All layers contribute transmission. Divide optical depth between
           // this pass and the surface pass to preserve a single sheet's opacity.

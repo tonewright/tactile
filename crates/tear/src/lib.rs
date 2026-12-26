@@ -54,6 +54,11 @@ impl Texel {
     }
 }
 
+/// Maximum number of holes in a single scatter.
+pub const MAX_SCATTER: u32 = 64;
+/// Maximum length, diameter or row spacing in millimetres.
+pub const MAX_MM: f32 = 2000.0;
+
 const SNAG: f32 = 6.0;
 const LEAST_ROW: f32 = 1.7;
 const TRIES: u32 = 24;
@@ -107,7 +112,7 @@ pub struct Torn<'a> {
 /// What tears leave of a part: a square linear RGBA8 image over its UVs, every level from `side` down to one texel. Red is
 /// the distance to the nearest hole's edge over ±4 mm, green a [`Texel`]'s row, blue the share of the cloth gone, so a
 /// field not yet bound reads as whole cloth, and alpha the share of its tear's length at which the texel opens; `far`
-/// names the tears whose point lay past [`NEAREST`] from their pieces, by their cloth's place and theirs.
+/// names invalid tears and those whose point lay past [`NEAREST`] from their pieces, by their cloth's place and theirs.
 #[derive(Debug, Clone)]
 pub struct Field {
     pub sides: Vec<u32>,
@@ -117,7 +122,7 @@ pub struct Field {
 
 /// The field the tears of each of `torn` leave on its pieces, none where no piece holds a triangle with an area.
 pub fn field(torn: &[Torn], rest: Rest) -> Option<Field> {
-    if !rest.valid() || torn.iter().flat_map(|t| t.tears).any(|t| !t.valid()) {
+    if !rest.valid() {
         return None;
     }
     let mm = 1000.0 / rest.per_metre;
@@ -153,6 +158,9 @@ pub fn field(torn: &[Torn], rest: Rest) -> Option<Field> {
 }
 
 fn broken((cloth, flow): (&Cloth, &Flow), tear: &Tear, (mm, texel): (f32, f32)) -> Option<Vec<Feature>> {
+    if !tear.valid() || tear.at.is_some_and(|p| scale(p, mm).iter().any(|v| !v.is_finite())) {
+        return None;
+    }
     let seed = |k: usize| tear.seed.wrapping_mul(0x85EB_CA6B).wrapping_add((k as u32).wrapping_mul(0x27D4_EB2F)) >> 8;
     let one = |k: usize, start: (u32, V3), scattered: bool| {
         let seed = seed(k);
@@ -212,7 +220,7 @@ impl Rest {
 impl Tear {
     fn valid(self) -> bool {
         self.at.is_none_or(|p| p.iter().all(|v| v.is_finite()))
-            && (self.at.is_some() || (1..=64).contains(&self.count))
-            && [self.hole, self.up, self.down, self.width, self.rungs].iter().all(|v| (0.0..=2000.).contains(v))
+            && (self.at.is_some() || (1..=MAX_SCATTER).contains(&self.count))
+            && [self.hole, self.up, self.down, self.width, self.rungs].iter().all(|v| (0.0..=MAX_MM).contains(v))
     }
 }

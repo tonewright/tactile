@@ -32,3 +32,16 @@ select{display:block;width:100%;padding:10px 12px;border:1px solid #aebfb7;borde
 .actions{margin-top:7px}.collection button:not(#turn){padding:8px 4px}
 
 .collection .readout{gap:4px}.collection .readout b{font-size:15px;white-space:nowrap}.collection .readout span{font-size:9px;white-space:nowrap}
+
+canvas.tearing{cursor:crosshair}
+.collection p{margin-bottom:12px}
+.collection .tools{margin-top:14px}
+.tearActions{display:flex;align-items:center;gap:12px;margin:2px 0 4px}
+.collection .tearActions button:not(#turn){padding:7px 0;border:none;font-size:13px;flex:none;color:#196655;background:none;text-decoration:underline;text-underline-offset:3px}
+.collection .tearActions button:disabled{opacity:.42;cursor:default;text-decoration:none}
+.tearActions output{margin-left:auto;font-size:12px}
+@media(min-width:721px) and (max-height:940px){
+  .collection{padding:15px 24px}.collection h2,.collection label,.collection .tools,.collection .swatch{margin-top:10px}
+  .collection h2{margin-bottom:7px}.collection .readout{margin:12px 0;padding:10px 0}
+  .collection p{margin-bottom:8px}.collection h1{font-size:28px}
+}

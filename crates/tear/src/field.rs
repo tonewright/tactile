@@ -195,46 +195,50 @@ impl Texels {
         let total: usize = std::iter::successors(Some(side), |&s| (s > 1).then_some(s / 2)).map(|s| s * s).sum();
         let mut bytes = UNTOUCHED.repeat(total);
         let (texels, _) = bytes.as_chunks_mut::<4>();
-        let boxed = self.paint(texels);
+        let boxed = self.paint::<false>(texels);
         levels(bytes, self.side, boxed)
     }
 
     // Only the current batch occupies the slot table. Reuse its allocation on the next break.
-    pub(crate) fn paint(&mut self, texels: &mut [[u8; 4]]) -> ([usize; 2], [usize; 2]) {
+    pub(crate) fn paint<const REUSE: bool>(&mut self, texels: &mut [[u8; 4]]) -> ([usize; 2], [usize; 2]) {
         let side = self.side as usize;
         let mut boxed = ([side; 2], [0; 2]);
         let grow = |(lo, hi): &mut ([usize; 2], [usize; 2]), at: usize| {
             let (x, y) = (at % side, at / side);
             (*lo, *hi) = ([lo[0].min(x), lo[1].min(y)], [hi[0].max(x + 1), hi[1].max(y + 1)]);
         };
-        for &(at, r) in &self.held {
-            let old = &mut texels[at as usize];
-            let fresh = r.bytes();
-            let edge = old[0].max(fresh[0]);
-            if *old == UNTOUCHED || fresh[2] > old[2] {
-                *old = fresh;
+        let mut write = |at: usize, old: &mut [u8; 4], fresh: [u8; 4]| {
+            let mut merged = fresh;
+            if REUSE {
+                if *old != UNTOUCHED && old[2] >= fresh[2] {
+                    merged = *old;
+                }
+                merged[0] = old[0].max(fresh[0]);
+                if *old == merged {
+                    return;
+                }
             }
-            old[0] = edge;
-            grow(&mut boxed, at as usize);
+            *old = merged;
+            grow(&mut boxed, at);
+        };
+        for &(at, r) in &self.held {
+            write(at as usize, &mut texels[at as usize], r.bytes());
         }
         let mut frontier: Vec<usize> =
             self.held.iter().map(|&(at, _)| at as usize).chain(self.covered.iter().map(|&at| at as usize)).collect();
-        let mut padding = Vec::new();
         for _ in 0..PADDED {
-            frontier = padded(texels, side, &frontier, &mut self.slot);
-            for &at in &frontier {
-                padding.push(at);
-                grow(&mut boxed, at);
+            frontier = padded(texels, side, &frontier, &mut self.slot, &mut write);
+            if REUSE {
+                self.covered.extend(frontier.iter().map(|&at| at as u32));
             }
         }
-        for (i, _) in self.held.drain(..) {
-            self.slot[i as usize] = EMPTY;
-        }
-        for i in self.covered.drain(..) {
-            self.slot[i as usize] = EMPTY;
-        }
-        for i in padding {
-            self.slot[i] = EMPTY;
+        if REUSE {
+            for (i, _) in self.held.drain(..) {
+                self.slot[i as usize] = EMPTY;
+            }
+            for i in self.covered.drain(..) {
+                self.slot[i as usize] = EMPTY;
+            }
         }
         boxed
     }
@@ -297,7 +301,13 @@ fn around(at: usize, side: usize) -> impl Iterator<Item = usize> {
         .map(move |(x, y)| y * side + x)
 }
 
-fn padded(texels: &mut [[u8; 4]], side: usize, frontier: &[usize], slot: &mut [u32]) -> Vec<usize> {
+fn padded(
+    texels: &mut [[u8; 4]],
+    side: usize,
+    frontier: &[usize],
+    slot: &mut [u32],
+    write: &mut impl FnMut(usize, &mut [u8; 4], [u8; 4]),
+) -> Vec<usize> {
     let mut open = Vec::new();
     for n in frontier.iter().flat_map(|&at| around(at, side)) {
         if slot[n] == EMPTY {
@@ -316,9 +326,7 @@ fn padded(texels: &mut [[u8; 4]], side: usize, frontier: &[usize], slot: &mut [u
         })
         .collect();
     for (&at, t) in open.iter().zip(grown) {
-        if texels[at] == UNTOUCHED {
-            texels[at] = t;
-        }
+        write(at, &mut texels[at], t);
         slot[at] = COVERED;
     }
     open

@@ -317,3 +317,31 @@ fn malformed_or_distant_breaks_leave_no_mark() {
         assert!(damage.add(tear).is_none());
     }
 }
+
+#[test]
+fn a_bad_anchor_does_not_suppress_valid_tears() {
+    let mesh = sheet(None, false);
+    let ok = snag([70., 80.], 30., 25.);
+    let bad = snag([f32::INFINITY, 0.], 35., 25.);
+    let mixed = field(mesh.pieces(), REST, &[bad, ok]).unwrap();
+    assert_eq!(mixed.far, [(0, 0)]);
+    assert_eq!(mixed.bytes, field(mesh.pieces(), REST, &[ok]).unwrap().bytes);
+}
+
+#[test]
+fn a_growing_tear_refreshes_the_padding_on_both_uv_islands() {
+    let mesh = sheet(Some(110.), false);
+    let mut damage = super::Damage::new(mesh.pieces(), REST).unwrap();
+    let side = damage.side();
+    let mut pixels = super::UNTOUCHED.repeat((side * side) as usize);
+    let small = Tear { hole: 6., ..snag([80., 110.], 0., 0.) };
+    let big = Tear { hole: 26., ..small };
+    for mark in [small, big] {
+        apply(&mut pixels, side, &damage.add(mark).unwrap());
+        assert!(damage.add(mark).is_none());
+    }
+    let complete = field(mesh.pieces(), REST, &[small, big]).unwrap();
+    for (p, q) in pixels.chunks_exact(4).zip(complete.bytes.chunks_exact(4)) {
+        assert_eq!((p[0], p[2]), (q[0], q[2]));
+    }
+}

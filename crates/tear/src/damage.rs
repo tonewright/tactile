@@ -62,7 +62,7 @@ impl Damage {
         self.pixels.fill(UNTOUCHED);
     }
 
-    /// Add one irreversible mark. Returns no update for a miss or invalid request.
+    /// Add one irreversible mark. Returns no update for a miss, unchanged map or invalid request.
     /// The strongest opening wins in overlapping runs, retaining the deepest hole.
     /// The rectangle can span multiple UV islands. Refilter after applying it.
     pub fn add(&mut self, tear: Tear) -> Option<Region> {
@@ -71,7 +71,7 @@ impl Damage {
         }
         let features = broken((&self.cloth, &self.flow), &tear, (self.mm, self.texel))?;
         self.scratch.draw(&self.cloth, &self.flow.part, &features);
-        let ([x, y], [right, bottom]) = self.scratch.paint(&mut self.pixels);
+        let ([x, y], [right, bottom]) = self.scratch.paint::<true>(&mut self.pixels);
         if right <= x || bottom <= y {
             return None;
         }

@@ -113,3 +113,60 @@ pub extern "C" fn dress(fine: bool, grip: f32, material: u32) -> bool {
     SCENE.set(Some(Scene { garment, points: Vec::new(), travel: 0. }));
     true
 }
+
+// Each damage worker owns a separate Wasm instance. No solver buffers or
+// live JS views cross the worker boundary. Lengths are millimetres except
+// for the rest mesh and the break anchor (metres, Z up).
+thread_local! {
+    static DAMAGE: RefCell<Option<tactile_tear::Damage>> = const { RefCell::new(None) };
+    static PATCH: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
+fn prepare(words: &[u32], count: usize) -> Option<tactile_tear::Damage> {
+    use tactile_tear::{Damage, Pieces, Rest};
+    if count == 0 || count > words.len() / 5 {
+        return None;
+    }
+    let (mesh, faces) = words.split_at(5 * count);
+    let (faces, tail) = faces.as_chunks::<3>();
+    if !tail.is_empty() {
+        return None;
+    }
+    let floats = mesh.iter().copied().map(f32::from_bits).collect::<Vec<_>>();
+    let (positions, uvs) = floats.split_at(3 * count);
+    Damage::new(
+        Pieces { positions: positions.as_chunks().0, uvs: uvs.as_chunks().0, triangles: faces },
+        Rest { up: [0., 0., 1.], per_metre: 1. },
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn prepare_tears(vertices: usize) -> u32 {
+    let damage = INPUT.with_borrow_mut(|words| prepare(&std::mem::take(words), vertices));
+    let side = damage.as_ref().map_or(0, tactile_tear::Damage::side);
+    DAMAGE.set(damage);
+    side
+}
+
+#[no_mangle]
+pub extern "C" fn mend() {
+    DAMAGE.with_borrow_mut(|d| {
+        if let Some(d) = d {
+            d.clear()
+        }
+    });
+}
+
+/// The returned pointer is valid until the next call. Four little-endian u32s
+/// (x, y, width, height) precede tightly packed RGBA8 rows.
+#[no_mangle]
+pub extern "C" fn tear(x: f32, y: f32, z: f32, hole: f32, up: f32, down: f32, rungs: f32, seed: u32) -> *const u8 {
+    let mark = tactile_tear::Tear { at: Some([x, y, z]), hole, up, down, rungs, seed, ..Default::default() };
+    let Some(region) = DAMAGE.with_borrow_mut(|d| d.as_mut()?.add(mark)) else { return std::ptr::null() };
+    PATCH.with_borrow_mut(|p| {
+        p.clear();
+        p.extend(region.origin.into_iter().chain(region.size).flat_map(u32::to_le_bytes));
+        p.extend_from_slice(&region.bytes);
+        p.as_ptr()
+    })
+}

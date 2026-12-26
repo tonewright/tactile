@@ -46,6 +46,7 @@ jobs:
           python3 preview/build.py
           node --check preview/lab.js
           node --check preview/pair.js
+          node --check preview/tears.js
           node --check preview/render.js
           node preview/check.mjs
       - name: Record reference timings

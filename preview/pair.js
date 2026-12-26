@@ -1,6 +1,8 @@
 // Optional local lab. The two sides have independent solver state and share a single depth buffer.
 function fittedRenderer(gl,canvas,scale,mode,orbit,program){
   const mapped=gl.getUniformLocation(program,"mapped");
+  const torn=gl.getUniformLocation(program,"torn");
+  gl.uniform1i(gl.getUniformLocation(program,"damageMap"),4);
   const samplers=["threadMap","coverageMap","reliefMap"];
   const textures=samplers.map((key,i)=>{
     gl.uniform1i(gl.getUniformLocation(program,key),i);
@@ -91,7 +93,29 @@ function fittedRenderer(gl,canvas,scale,mode,orbit,program){
       gl.bindBuffer(gl.ARRAY_BUFFER,vbo);gl.bufferSubData(gl.ARRAY_BUFFER,0,data);
     }
     update(points,true);
-    return {update,draw(view){
+    let damage=null,dirty=false;
+    function clearDamage(){
+      if(damage)gl.deleteTexture(damage);
+      damage=null;
+    }
+    function patch(side,{x,y,w,h,pixels}){
+      gl.activeTexture(gl.TEXTURE4);
+      if(!damage){
+        damage=gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D,damage);
+        gl.texStorage2D(gl.TEXTURE_2D,1+Math.log2(side),gl.RGBA8,side,side);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+      }else gl.bindTexture(gl.TEXTURE_2D,damage);
+      gl.texSubImage2D(gl.TEXTURE_2D,0,x,y,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+      dirty=true;
+    }
+    return {update,patch,clearDamage,draw(view){
+      gl.uniform1i(torn,+!!damage);
+      if(damage){
+        gl.activeTexture(gl.TEXTURE4);
+        gl.bindTexture(gl.TEXTURE_2D,damage);
+        if(dirty){gl.generateMipmap(gl.TEXTURE_2D);dirty=false;}
+      }
       gl.uniform1i(mode,view);gl.bindVertexArray(vao);
       gl.drawElements(gl.TRIANGLES,indices.length,gl.UNSIGNED_INT,0);
     }};
@@ -179,6 +203,7 @@ function specimen(bytes,sim,renderer,source){
   const cloth=renderer.put(rest,visible,uv);
   const support=renderer.put(skin,faces);
   const p={cloth,support,sim,points:positions.slice(),limits,low,high,awake:false};
+  if(source)p.surface={rest,uv,faces:visible,posed:rendered};
   p.update=()=>{
     const ptr=sim.positions();
     p.points.set(new Float32Array(sim.memory.buffer,ptr,nv*3));
@@ -207,7 +232,9 @@ async function start(){
   const top=Math.max(...parts.map(p=>p.limits[1])),bottom=Math.min(...parts.map(p=>p.limits[0]));
   const length=top-bottom,view=[0,0,-.5*(top+bottom)];
   let profile=0,scale=1,zoom=1,heat=false,held=null,pointer=null,demo=null,previous=0;
-  function show(){paint.frame(parts,heat,scale,view);}
+  function show(){repaint=false;paint.frame(parts,heat,scale,view);}
+  let repaint=false;
+  const tears=bundle?tearTools(parts,module,()=>{repaint=true;}):null;
   function resize(){
     const dpr=Math.min(devicePixelRatio,2);
     canvas.width=canvas.clientWidth*dpr;canvas.height=canvas.clientHeight*dpr;
@@ -263,16 +290,31 @@ async function start(){
   canvas.onpointerdown=e=>{
     if(pointer)return;
     if(demo)release();
+    let mark=null;
     if(e.button===0&&!e.shiftKey){
-      grab(locate((e.offsetX-canvas.clientWidth/2)/scale-view[1],(canvas.clientHeight/2-e.offsetY)/scale-view[2]));
-      if(!held)return;
+      const x=(e.offsetX-canvas.clientWidth/2)/scale-view[1],z=(canvas.clientHeight/2-e.offsetY)/scale-view[2];
+      if(tears?.enabled){
+        const hit=tearHit(parts,x,z,view[0]);
+        if(!hit)return;
+        mark=tears.begin(hit);
+        tears.grow(mark,0);
+        const pick=locate(x,z);
+        if(pick?.part===hit.part)grab(pick);
+      }else{
+        grab(locate(x,z));
+        if(!held)return;
+      }
     }
-    pointer={id:e.pointerId,x:e.clientX,y:e.clientY,pan:e.shiftKey};
+    pointer={id:e.pointerId,mark,x0:e.clientX,y0:e.clientY,x:e.clientX,y:e.clientY,pan:e.shiftKey};
     canvas.setPointerCapture(e.pointerId);
   };
   canvas.onpointermove=e=>{
     if(pointer?.id!==e.pointerId)return;
     const dx=e.clientX-pointer.x,dy=e.clientY-pointer.y;
+    if(pointer.mark){
+      tears.grow(pointer.mark,1000*Math.hypot(e.clientX-pointer.x0,e.clientY-pointer.y0)/scale);
+      if(!held)return;
+    }
     if(held){
       held.part.sim.drag(dx*Math.cos(view[0])/scale,-dx*Math.sin(view[0])/scale,-dy/scale);
       held.part.awake=true;
@@ -292,7 +334,12 @@ async function start(){
     if(zoom===1){view[1]=0;view[2]=-.5*(top+bottom);}
     show();marker();
   };
-  canvas.onlostpointercapture=canvas.onpointerup=canvas.onpointercancel=e=>{if(pointer?.id===e.pointerId)release();};
+  canvas.onpointerup=e=>{
+    if(pointer?.id!==e.pointerId)return;
+    if(pointer.mark)tears.grow(pointer.mark,1000*Math.hypot(e.clientX-pointer.x0,e.clientY-pointer.y0)/scale);
+    release();
+  };
+  canvas.onlostpointercapture=canvas.onpointercancel=e=>{if(pointer?.id===e.pointerId)release();};
   window.onblur=release;
   function home(){zoom=1;view.splice(0,3,0,0,-.5*(top+bottom));resize();reset(false);}
   function sample(edge,roll=false){
@@ -301,7 +348,22 @@ async function start(){
     grab(locate(sign*(edge ? .087 : .19),edge?p.high:(p.high*.73+p.low*.27),p),roll);
     if(held)demo={edge,sign,roll,frame:0};
   }
-  controls(sample,home,reset,value=>{heat=value;show();});
+  controls(sample,home,reset,value=>{heat=value;tears?.hintForView();show();});
+  if(tears){
+    $("reset").onclick=()=>{tears.clear();tears.tool(false);home();};
+    $("snag").onclick=()=>{
+      home();
+      const p=parts[0],z=p.high*.57+p.low*.43;
+      const x=(p.points[0]<0?-1:1)*.085;
+      const hit=tearHit(parts,x,z,0);
+      if(!hit)return;
+      zoom=2.65;
+      view.splice(0,3,0,-x,-z+.025);
+      resize();
+      tears.grow(tears.begin(hit),80);
+      tears.tool(true);
+    };
+  }
   $("roll").onclick=()=>sample(true,true);
   $("focus").onclick=()=>{
     if(zoom>1){zoom=1;view[1]=0;view[2]=-.5*(top+bottom);}
@@ -310,7 +372,7 @@ async function start(){
   };
   function tick(time){
     requestAnimationFrame(tick);
-    if(!demo&&!parts.some(p=>p.awake))return;
+    if(!demo&&!parts.some(p=>p.awake)){if(repaint)show();return;}
     const elapsed=time-previous;
     if(elapsed<1000/60-.6)return;
     previous=elapsed>33?time:previous+1000/60;
@@ -346,6 +408,7 @@ async function start(){
         const style=bundle.fabrics[select.selectedIndex];
         await paint.material(style);
         profile=style.knit;
+        tears.clear();
       }finally{select.disabled=false;}
     }
     select.onchange=()=>swap().then(reset).catch(e=>{$("tip").textContent=e.message;});

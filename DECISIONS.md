@@ -42,3 +42,21 @@ same motion. Preserve a deterministic CPU reference for future accelerated paths
    changes, dropped frames, repeated grabs, persistent damage and performance under other rendering loads.
    Require a host that can update topology for actual tears. Pre-authored visual damage stages remain
    a separate host feature.
+
+## A break belongs to the material
+
+An authored hole and a simulated break can both emit a mark anchored on the rest surface.
+A host picks the visible deformed triangle and takes its barycentric coordinates back to the
+rest mesh. Store the piece identity, rest anchor, sizes, seed and event order with the mesh
+revision. Mapping to a different rest mesh needs explicit rebinding. UVs serve only for drawing.
+The current projection chooses the nearest rest triangle. Closely stacked or overlapping
+surfaces should have separate damage maps.
+
+The optional tear crate fits the direction of stitch columns on a welded mesh with Contour's
+sparse solve. Batch generation serves switch-driven authoring. Interactive generation reuses
+the fit and accumulates the widest openings. It returns the changed texels' bounding rectangle
+for upload. A seam can make that rectangle large. Mip filtering and quantization lose information,
+so replay from the original marks. A physically changing surface will need stable material
+identifiers independent of render vertices, directional failure and actual constraint changes.
+It can send new marks to this layer while owning connectivity and strain history separately.
+Do not infer broken constraints from texels or run the direction solve per frame.

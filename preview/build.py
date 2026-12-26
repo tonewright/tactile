@@ -59,6 +59,16 @@ if parts:
             '<div class="swatch"><label for="fabric">Stocking style</label><button id="turn">Turn 180°</button></div><select id="fabric"></select>'
             '<h2>Sample motion</h2>')
         html = html.replace(">Nylon</button>", ">Fabric</button>")
+        html = html.replace("<h2>Sample motion</h2>",
+            '<div class="tools pair"><button id="grab" aria-pressed="true">Grab</button>'
+            '<button id="tear" aria-pressed="false">Tear</button></div>'
+            '<div class="tearActions"><button id="snag">Sample tear</button>'
+            '<output id="damage" aria-live="polite">0 tears</output><button id="mend">Clear</button></div>'
+            '<h2>Sample motion</h2>')
+        html = html.replace("Pinch the top edge to gather the cuff. Pull the fabric below it to stretch a patch, then release.",
+                            "Grab to stretch the knit. Switch to Tear to snag it or drag a longer run.")
+        html = html.replace("<script>const binary=", "<script>" + (here / "tears.js").read_text(encoding="utf-8") +
+                            "</script><script>const binary=")
     # Put data in its own script. Treat local names as text even if they contain end tags.
     payload = "const fitted=" + json.dumps(parts) + ",bundle=" + json.dumps(bundle).replace("<", "\\u003c") + ";"
     html = html.replace("<script>const binary=", "<script>" + payload + "</script><script>const binary=")
