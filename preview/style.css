@@ -8,11 +8,11 @@ header em:before{content:"";width:8px;height:8px;border-radius:50%;background:#2
 main{display:grid;grid-template-columns:1fr clamp(320px,26vw,420px);min-height:calc(100dvh - 74px)}
 #stage{min-width:0;position:relative;overflow:hidden;background:radial-gradient(ellipse at 42% 42%,#fafbf8a1,transparent 70%),linear-gradient(90deg,#424e4810 1px,transparent 1px),linear-gradient(#424e4810 1px,transparent 1px),#e2e7e3;background-size:auto,38px 38px,38px 38px,auto}
 canvas{position:absolute;width:100%;height:100%;touch-action:none;cursor:grab}
-canvas:active{cursor:grabbing}.tag,.scale,#tip,.pin{position:absolute;pointer-events:none}
+canvas:active{cursor:grabbing}.tag,.scale,#tip,.pin,.matePin{position:absolute;pointer-events:none}
 .tag{left:28px;top:26px}.scale{bottom:27px;left:28px;font-size:10px}
 .scale i{display:block;height:8px;border-inline:1px solid;background:linear-gradient(currentColor,currentColor) center/100% 1px no-repeat;margin-bottom:6px}
 #tip{bottom:24px;left:50%;transform:translateX(-50%);border-radius:24px;background:#1a2f2aec;color:white;padding:11px 20px;font-size:13px;text-align:center;white-space:nowrap;box-shadow:0 4px 14px #0815191f}
-.pin{display:none;width:24px;height:24px;border:2px solid #97ffde;border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 0 0 6px #62ebc230}
+.pin,.matePin{display:none;width:24px;height:24px;border:2px solid #97ffde;border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 0 0 6px #62ebc230}
 aside{padding:clamp(22px,3vw,48px);border-left:1px solid #cdd5d0;align-self:center}
 h1{font-size:32px;letter-spacing:-1.4px;font-weight:600;margin:0}p,small{color:#627169;line-height:1.5}p{margin:8px 0 25px;font-size:14px}small{display:block;font-size:12px}
 h2{margin:22px 0 11px;text-transform:uppercase}.pair{gap:7px}

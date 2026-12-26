@@ -132,3 +132,73 @@ differences from production warrant trajectory tests before a backend change. Th
 does not advance a full trajectory on the GPU, detect collisions, choose breaks, or update
 a game's render buffers. It exercises already split geometry. It is separate from the
 normal lab and is never enabled in the game by these commands.
+
+## Live WebGPU worker
+
+The [live driver](compute.js) feeds each solved pose back into the next 120 Hz tick.
+Rust/Wasm owns prediction, skin and fold contact detection, grip history, friction,
+sleep, damage, splitting and mesh mapping. WebGPU solves the nonlinear elasticity,
+bending, grip and contact equations for ten sweeps. One worker batches moving pieces
+of the same material by color. Consecutive final colors with at most 64 points apiece
+share a workgroup with a storage barrier between colors. Faces and bends stay resident
+between topology changes. Only awake points carry dynamic constraint rows.
+
+The worker makes one submission and one asynchronous position readback per active tick.
+If mapping would run into the next deadline, it can overlap that mapping with the next
+submission. Under pressure it can skip an intermediate publication. The last pose
+always flushes. This trades visible cadence and some input latency for physics time.
+A per-submission marker detects stale reads. Failed results finish on CPU at the same
+integration phase. Only the lab supplies a WebGPU driver. The native worker uses CPU.
+
+### Two Fine stockings under contention
+
+Windows, i9-13900KF, RTX 4090, Chrome 159.0.8154.113 headless, WebGL 2 via ANGLE
+D3D11, release SIMD Wasm, 1250 × 940, first fitted lace style. See the [commands](README.md#frame-measurements).
+One warm-up and two measured trials per case. The WebGPU 32-draw run was repeated, giving
+four trials for that row in each motion. Each trial measures the active drag in ticks
+3–90. Rates use worker completion times and displayed frames separately. Times are
+median / p95 in ms over collected poses. An extra offscreen WebGL 2 context submitted
+32 or 52 blended 1920 × 1080 fragment workloads per frame at 119–121 Hz. Its measured
+cost is the competing column. No other workload was controlled on this shared machine.
+
+| Motion | Solver | Competing ms | Worker solve ms | Physics Hz | Fresh draws/s | Skipped ticks per trial |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Roll | CPU | — | 4.5 / 7.5 | 115–118 | 98–102 | 0–2 |
+| Roll | WebGPU | — | 5.5 / 7.0 | 120 | 99–100 | 0 |
+| Roll | CPU | 3.12 | 4.2 / 6.9 | 119 | 101–106 | 0 |
+| Roll | WebGPU | 3.12 | 6.5–6.8 / 9.4–11.0 | 116–120 | 69–91 | 0–3 |
+| Roll | CPU | 5.08 | 4.3 / 9.3 | 107–119 | 83–98 | 0–9 |
+| Roll | WebGPU | 5.08 | 6.9 / 14.0 | 110–114 | 69–75 | 3–7 |
+| Hard pull | CPU | — | 1.0 / 1.9 | 120 | 119–120 | 0 |
+| Hard pull | WebGPU | — | 4.4 / 6.7 | 120 | 104–110 | 0 |
+| Hard pull | CPU | 3.12 | 1.0 / 1.9 | 119–120 | 119–120 | 0 |
+| Hard pull | WebGPU | 3.12 | 4.4–4.6 / 6.8–7.2 | 120 | 102–116 | 0 |
+| Hard pull | CPU | 5.08 | 1.2 / 2.3 | 120 | 118–119 | 0 |
+| Hard pull | WebGPU | 5.08 | 4.9 / 8.1 | 119–120 | 108–117 | 0 |
+
+The paired roll without synthetic load used 1.31 / 1.97 ms in the compute pass.
+Worker preparation cost 1.5 / 3.1 ms, submission preparation 0.3 / 0.4 ms and the
+interval from submission to mapped result 3.2 / 4.1 ms. The latter includes GPU work
+and can overlap visible mesh mapping (2.8 / 3.9 ms). With 5.08 ms of competition,
+the wait climbed to 4.9 / 10.9 ms. On hard pulls, rebuilding static rows on splits
+took the p95 upload to about 3 MiB. The solve includes preparation through commit,
+including overlapped mapping where applicable. Do not sum those overlapping costs.
+The render callback took 0.3–0.5 ms at median in the 5.08 ms WebGPU trials.
+
+The roll has no dependable 8.33 ms margin. Faster bursts can recover a late step, and
+different background CPU activity can change the ranking. Keep CPU as the default.
+These short two-piece trials do not cover sustained play, inter-garment collision,
+a native graphics queue, Overtone or the game's work. Prioritize a device-resident
+contact and pose path before adding more garments to a GPU budget.
+
+### Trajectory checks
+
+[check-compute.cjs](check-compute.cjs) compares one piece against the same piece
+in slot two, then slot one as its batch changes. Every tenth tick, including after
+release, the sampled mapped coordinates matched exactly here. Against production CPU,
+peak sampled RMS distances were 0.046 mm on the generated sleeve, 0.840 mm for the
+fitted hard pull and 2.608 mm on the fitted cuff roll. Both fitted hard pulls on
+the reference side reached ten splits. The first appeared at tick 30 on CPU and
+32 on WebGPU. Neither roll tore. The GPU hard pull and roll settled at ticks 193
+and 192 respectively after release at 165. Colored ordering and a fixed sweep count
+can change the path. Do not rely on exact CPU replay or identical fracture timing.

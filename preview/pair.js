@@ -269,6 +269,9 @@ function specimen(bytes,renderer,source){
 async function start(){
   const canvas=document.querySelector("canvas"),pin=document.querySelector(".pin");
   pin.style.left=pin.style.top="50%";
+  const second=pin.cloneNode();
+  second.className="matePin";
+  pin.after(second);
   const paint=renderer(canvas,0,0,true);
   const decode=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
   const module=await WebAssembly.compile(decode(binary));
@@ -301,7 +304,7 @@ async function start(){
     show();
   }
   function reset(refit=true){
-    demo=held=pointer=null;pin.style.display="none";
+    demo=held=pointer=null;pin.style.display=second.style.display="none";
     for(const p of parts)p.repair();
     physics.reset(refit,profile,!!tears&&$("rip").checked);
     if(tears)tears.repaired();
@@ -327,22 +330,32 @@ async function start(){
   }
   function marker(){
     if(!held)return;
-    const p=held.part.points,k=held.i*3;
+    place(pin,held.part.points,held.i*3);
+    if(held.mate)place(second,parts[held.mate.index].points,held.mate.vertex*3);
+    else second.style.display="none";
+  }
+  function place(node,p,k){
     const x=scale*(view[1]+p[k]*Math.cos(view[0])-p[k+1]*Math.sin(view[0]));
     const y=-scale*(view[2]+p[k+2]);
-    pin.style.display="block";
-    pin.style.transform="translate(-50%,-50%) translate("+x+"px,"+y+"px)";
+    node.style.display="block";
+    node.style.transform="translate(-50%,-50%) translate("+x+"px,"+y+"px)";
   }
   function grab(hit,roll=false,force=+$("force").value,by=null){
     if(!hit)return;
-    physics.grab(parts.indexOf(hit.part),hit.i,force/10,!roll,by);
+    let mate=null;
+    if(by&&$("both").checked){
+      const other=parts.find(p=>p!==hit.part),p=hit.part.points,i=3*hit.i;
+      const mirrored=locate(-p[i],p[i+2],other);
+      mate={index:parts.indexOf(other),vertex:mirrored.i,by:[-by[0],by[1],by[2]]};
+    }
+    physics.grab(parts.indexOf(hit.part),hit.i,force/10,!roll,by,mate);
     demo=by;
     $("slip").textContent="0 mm";
-    held={...hit,prior:hit.part.splits};marker();$("state").textContent="Pinched";
+    held={...hit,mate,prior:hit.part.splits};marker();$("state").textContent="Pinched";
   }
   function release(){
     if(held)physics.release();
-    held=pointer=demo=null;pin.style.display="none";
+    held=pointer=demo=null;pin.style.display=second.style.display="none";
   }
   canvas.oncontextmenu=e=>e.preventDefault();
   canvas.onpointerdown=e=>{
@@ -418,9 +431,11 @@ async function start(){
       tears.clear();tears.tool(false);home();
       const p=parts[0],sign=Math.sign(p.points[0]||1),z=p.high*.60+p.low*.40;
       const x=sign*.085;
-      zoom=2.15;
-      view.splice(0,3,0,-x-sign*.035,-z);
-      resize();
+      if(!$("both").checked){
+        zoom=2.15;
+        view.splice(0,3,0,-x-sign*.035,-z);
+        resize();
+      }
       grab(locate(x,z),false,25,[sign*.000825,0,0]);
     };
     $("snag").onclick=()=>{
@@ -446,7 +461,7 @@ async function start(){
     const frame=physics.poll();
     if(!frame){if(repaint)show();return;}
     if(frame.current&&!frame.held&&held){
-      held=demo=pointer=null;pin.style.display="none";
+      held=demo=pointer=null;pin.style.display=second.style.display="none";
     }
     show();marker();
     if(held)$("slip").textContent=Math.round(frame.slip*1000)+" mm";

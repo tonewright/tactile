@@ -26,6 +26,7 @@ def swatches(path):
 
 cli = argparse.ArgumentParser()
 cli.add_argument("--pair", nargs=2, type=Path, help="Local fitted left and right specimens")
+cli.add_argument("--gpu", action="store_true", help="Start with the WebGPU solver, Fine and paired sample motions")
 cli.add_argument("--scalar", action="store_true", help="Build for Wasm engines without SIMD")
 cli.add_argument("--swatches", type=Path, help="Local surface bindings and PNG map sets for a fitted pair")
 args = cli.parse_args()
@@ -52,7 +53,9 @@ subprocess.run(["cargo", "build", "--locked", "--release", "--target",
                 "wasm32-unknown-unknown", "-p", "tactile-lab"], check=True, env=build_env)
 binary = target / "wasm32-unknown-unknown/release/tactile_lab.wasm"
 html = (here / "lab.html").read_text(encoding="utf-8")
-runtime = ["motion.js"] + (["mesh.js"] if parts else [])
+shader = json.dumps((here / "solve.wgsl").read_text(encoding="utf-8"))
+html = html.replace("{{runtime}}", "const computeSource=" + shader + ";\n{{runtime}}")
+runtime = ["compute.js", "motion.js"] + (["mesh.js"] if parts else [])
 html = html.replace("{{runtime}}", "\n".join((here / script).read_text(encoding="utf-8") for script in runtime))
 for name in ("style.css", "lab.js", "render.js"):
     source = "pair.js" if parts and name == "lab.js" else name
@@ -72,7 +75,7 @@ if parts:
         html = html.replace('id="forceValue">10 N', 'id="forceValue">15 N').replace('max="40" step="1" value="10"', 'max="40" step="1" value="15"')
         html = html.replace('<label class="toggle"><input id="fine"', '<div class="switches"><label class="toggle"><input id="fine"').replace(
             'Fine simulation</label>', 'Fine simulation</label><label class="toggle"><input id="rip" type="checkbox" checked> Pull to rip</label></div>')
-        html = html.replace("Style, grip and resolution reset the pair.", "Style, grip and both switches reset the pair.")
+        html = html.replace("Style, grip and resolution reset the pair.", "Style, grip and solver settings reset the pair.")
         html = html.replace("<aside>", '<aside class="collection">').replace(
             "<h2>Sample motion</h2>",
             '<div class="swatch"><label for="fabric">Stocking style</label><button id="turn">Turn 180°</button></div><select id="fabric"></select>'
@@ -88,9 +91,14 @@ if parts:
                             "Grab and pull firmly to rip the knit. Increase pinch force if it slips. Tear draws a snag.")
         html = html.replace("<script>const binary=", "<script>" + (here / "tears.js").read_text(encoding="utf-8") +
                             "</script><script>const binary=")
+    html = html.replace("<h2>Sample motion</h2>", '<div class="switches"><h2>Sample motion</h2>'
+                        '<label class="toggle"><input id="both" type="checkbox"> Both legs</label></div>')
     # Put data in its own script. Treat local names as text even if they contain end tags.
     payload = "const fitted=" + json.dumps(parts) + ",bundle=" + json.dumps(bundle).replace("<", "\\u003c") + ";"
     html = html.replace("<script>const binary=", "<script>" + payload + "</script><script>const binary=")
-out = target / ("Tactile-local.html" if parts else "Tactile.html")
+if args.gpu:
+    for key in ("compute", "fine", "both"):
+        html = html.replace(f'id="{key}" type="checkbox">', f'id="{key}" type="checkbox" checked>')
+out = target / ("Tactile-GPU.html" if args.gpu else "Tactile-local.html" if parts else "Tactile.html")
 out.write_text(html.replace("{{wasm}}", encode(binary)), encoding="utf-8")
 print(out.resolve())

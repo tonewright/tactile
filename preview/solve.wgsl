@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// One color per dispatch. No invocation reads a position written by a
+// One color at a time. No invocation reads a position written by a
 // different vertex of this color. Successive colors see the updated pose.
 struct Params {
   knit: vec4f, // circumferential, longitudinal, stiffening, shear
@@ -64,20 +64,19 @@ fn solve()->vec3f{
   let s=a*i-c*c;let t=b*c-a*e;let u=a*d-b*b;
   return vec3f(dot(vec3f(p,q,r),force),dot(vec3f(q,s,t),force),dot(vec3f(r,t,u),force))/det;
 }
-@compute @workgroup_size(64)
-fn sweep(@builtin(global_invocation_id) id:vec3u){
-  if(id.x>=params.batch.y){return;}
-  let v=order[params.batch.x+id.x];
+fn visit(slot:u32){
+  let row=vertices[slot];
+  let v=select(slot,u32(row.limit.y),params.batch.z!=0u);
+  let base=u32(row.limit.z);
   let x=pos[v].xyz;
-  let row=vertices[v];
   let span=vec4u(row.ranges);
   diagonal=vec3f(row.toward.w);
   off=vec3f(0.);
   force=(row.toward.xyz-x)*row.toward.w;
   for(var j=span.x;j<span.y;j++){
     let f=faces[j];
-    let b=pos[u32(f.corners.x)].xyz-x;
-    let c=pos[u32(f.corners.y)].xyz-x;
+    let b=pos[base+u32(f.corners.x)].xyz-x;
+    let c=pos[base+u32(f.corners.y)].xyz-x;
     let area=f.corners.z;
     let course=b*f.course.y+c*f.course.z;
     let wale=b*f.wale.y+c*f.wale.z;
@@ -89,10 +88,14 @@ fn sweep(@builtin(global_invocation_id) id:vec3u){
   var bent=vec3f(0.);
   for(var j=span.z;j<span.w;j++){
     let bend=bends[j];
-    bent+=pos[u32(bend.x)].xyz*bend.y;
+    bent+=pos[base+u32(bend.x)].xyz*bend.y;
   }
   force-=bent;
   diagonal+=vec3f(bends[span.z].y);
+  if(row.limit.w>0.){
+    force+=(row.pinch.xyz-x)*row.limit.w;
+    diagonal+=vec3f(row.limit.w);
+  }
   if(row.pinch.w>0.){
     let delta=row.pinch.xyz-x;
     let k=min(row.pinch.w,row.limit.x/max(length(delta),1e-12));
@@ -106,12 +109,28 @@ fn sweep(@builtin(global_invocation_id) id:vec3u){
   if(deep>0.){contact(row.skin.xyz,x-row.grip.xyz,vec3f(0.),deep,row.links.w,row.grip.w,1.);}
   for(var j=u32(row.links.x);j<u32(row.links.y);j++){
     let t=contacts[j];
-    let q=vec4u(t.corners);
+    let q=vec4u(t.corners)+vec4u(base);
     let gap=pos[q.w].xyz-t.share.x*pos[q.x].xyz-t.share.y*pos[q.y].xyz-t.share.z*pos[q.z].xyz;
     let depth=min(params.layer.x-dot(gap,t.normal.xyz),2.*params.layer.x);
     if(depth>0.){
       contact(t.normal.xyz,gap-t.was.xyz,t.shear.xyz,depth,t.normal.w,params.layer.y,t.share.w);
     }
   }
-  pos[v]=vec4f(x+solve(),0.);
+  pos[v]=vec4f(x+solve(),params.hand.z);
+}
+@compute @workgroup_size(64)
+fn sweep(@builtin(global_invocation_id) id:vec3u){
+  if(params.batch.w==0u){
+    if(id.x<params.batch.y){visit(order[params.batch.x+id.x]);}
+    return;
+  }
+  // The sparse tail fits one workgroup per color. Every lane, even an
+  // unused one, joins each storage barrier before the next color reads.
+  var begin=params.batch.x;
+  for(var i=0u;i<params.batch.w;i++){
+    let end=order[params.batch.y+i];
+    if(begin+id.x<end){visit(order[begin+id.x]);}
+    storageBarrier();
+    begin=end;
+  }
 }

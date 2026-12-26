@@ -4,7 +4,8 @@ const {pathToFileURL}=require('node:url');
  const b=await chromium.launch({channel:'chrome',headless:true});
  try {
  const p=await b.newPage({viewport:{width:1250,height:940}});
- p.on('pageerror',err=>console.error(err.message));
+ let error;
+ p.on('pageerror',err=>{error=err;console.error(err.message);});
  p.on("console",m=>{if(m.type()==="error")console.error(m.text().slice(0,100))});
  // Time the final packaged code on one browser and adapter. Delay reading GPU queries.
  const file=process.argv[2]??'target/Tactile-local.html';
@@ -68,18 +69,77 @@ const {pathToFileURL}=require('node:url');
      return ret;
    };
  });
- for(const fine of [false,true]){
+ // Optional independent draw stream. Measure actual service time and
+ // cadence so an overloaded browser cannot silently reduce the workload.
+ const load=Number(process.argv.find(arg=>arg.startsWith("--load="))?.slice(7)??0);
+ if(load)await p.evaluate(draws=>{
+   if(!Number.isInteger(draws)||draws<1||draws>64)throw Error("Expected 1 to 64 draws");
+   const gl=new OffscreenCanvas(1920,1080).getContext("webgl2",{antialias:false,depth:false});
+   const ext=gl.getExtension("EXT_disjoint_timer_query_webgl2");
+   if(!ext)throw Error("Missing WebGL timing support");
+   const program=gl.createProgram();
+   for(const [type,body] of [
+     [gl.VERTEX_SHADER,"void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);}"],
+     [gl.FRAGMENT_SHADER,`precision highp float;
+       out vec4 pixel;
+       void main(){
+         vec4 v=gl_FragCoord.xyxy*.0001;
+         for(int i=0;i<64;i++)v=fract(v.wxyz*1.17+v.zxyw*v);
+         pixel=v;
+       }`]
+   ]){
+     const shader=gl.createShader(type);
+     gl.shaderSource(shader,"#version 300 es\n"+body);
+     gl.compileShader(shader);
+     gl.attachShader(program,shader);
+   }
+   gl.linkProgram(program);
+   if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+   gl.useProgram(program);
+   gl.enable(gl.BLEND);
+   gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+   const queue=[];
+   window.loadTimes=[];
+   let next=0;
+   function frame(t){
+     requestAnimationFrame(frame);
+     if(t<next)return;
+     next=Math.max(next+1000/120,t);
+     if(gl.getParameter(ext.GPU_DISJOINT_EXT))throw Error("Invalid load timing");
+     while(queue.length&&gl.getQueryParameter(queue[0].q,gl.QUERY_RESULT_AVAILABLE)){
+       const {q,start}=queue.shift();
+       loadTimes.push({start,time:gl.getQueryParameter(q,gl.QUERY_RESULT)/1e6});
+       gl.deleteQuery(q);
+     }
+     if(queue.length>=3)return;
+     const q=gl.createQuery();
+     gl.beginQuery(ext.TIME_ELAPSED_EXT,q);
+     for(let i=0;i<draws;i++)gl.drawArrays(gl.TRIANGLES,0,3);
+     gl.endQuery(ext.TIME_ELAPSED_EXT);gl.flush();
+     queue.push({q,start:t});
+   }
+   requestAnimationFrame(frame);
+ },load);
+ const compute=process.argv.includes('--gpu'),both=process.argv.includes('--both');
+ await p.locator('#both').setChecked(both);
+ await p.locator('#compute').setChecked(compute);
+ if(compute){
+   await p.waitForFunction(()=>document.querySelector("#backend").textContent!=="CPU");
+   if(await p.locator("#backend").textContent()!=="WebGPU")throw Error(await p.locator("#backend").getAttribute("title"));
+ }
+ console.log(compute?"WebGPU":"CPU",both?"pair":"single");
+ for(const fine of process.argv.includes('--fine')?[true]:[false,true]){
    await p.locator('#fine').setChecked(fine);
    const actions=process.argv[4]?.split(',')??(await p.locator('#hard').count()?['edge','patch','roll','intact','hard']:['edge','patch','roll']);
    for(const action of actions){
      if(action==='intact'||action==='hard')await p.locator('#rip').setChecked(action==='hard');
-     const all=[],rates=[];
+     const all=[],rates=[],service=[];
      for(let rep=0;rep<3;rep++){
       await p.evaluate(id=>{window.rows=[];window.queries=[];document.querySelector('#'+id).click();window.run=1},action==='intact'?'hard':action);
       await p.waitForFunction(()=>window.run===0);
       if(action==='intact'||action==='hard'){
         const count=await p.locator('#damage').textContent();
-        if((count==='0 tears')!==(action==='intact'))throw Error(action+' produced '+count);
+        if(count!==(action==='intact'?'0 tears':both?'2 tears':'1 tear'))throw Error(action+' produced '+count);
       }
       const measured=await p.evaluate(()=>{
         const valid=gpu&&!g.getParameter(gpu.GPU_DISJOINT_EXT);
@@ -89,15 +149,27 @@ const {pathToFileURL}=require('node:url');
         }
         return rows.filter(r=>r.ticks>2&&r.ticks<=90);
       });
+      if(error)throw error;
       if(measured.length<2)throw Error("Insufficient worker samples");
+      if(compute&&measured.some(r=>r.pieces!==(both?2:1)))throw Error("Missing GPU solves: "+JSON.stringify(measured.find(r=>r.pieces!==(both?2:1)))+" "+await p.locator("#backend").getAttribute("title"));
       if(rep){
         all.push(...measured);
+        if(load){
+          const times=await p.evaluate(([a,b])=>loadTimes.filter(r=>r.start>=a&&r.start<=b),[measured[0].t,measured.at(-1).t]);
+          if(times.length<10)throw Error("Insufficient background draws");
+          service.push(...times.map(r=>r.time));
+          console.log("competing Hz",Math.round((times.length-1)*1000/(times.at(-1).start-times[0].start)));
+        }
         const first=measured[0],last=measured.at(-1),seconds=(last.t-first.t)/1000;
-        rates.push([Math.round((last.ticks-first.ticks)/seconds),Math.round((measured.length-1)/seconds),last.skipped]);
+        rates.push([Math.round(1000*(last.ticks-first.ticks)/(last.completed-first.completed)),Math.round((measured.length-1)/seconds),last.skipped]);
       }
      }
+     if(load){
+       service.sort((a,b)=>a-b);
+       console.log("competing GPU median/p95 ms",...[.5,.95].map(f=>service[Math.ceil(f*service.length)-1].toFixed(2)));
+     }
      const stats=k=>{const a=all.map(v=>v[k]).filter(Number.isFinite).sort((a,b)=>a-b);return [.5,.95].map(f=>a[Math.ceil(f*a.length)-1]?.toFixed(2)??'n/a').join('/')};
-     console.log(fine?'fine':'light',action,'n',all.length,'median/p95 ms',...['solve','map','cpu','gpu','age','interval'].map(k=>k+' '+stats(k)), 'buffers KiB '+stats('bytes'),'tickHz/drawHz/dropped',rates.map(a=>a.join('/')).join(' '));
+     console.log(fine?'fine':'light',action,'n',all.length,'median/p95 ms',...['solve',...compute?['prepare','encode','wait','kernel','post','upload','dispatches']:[],'map','cpu','gpu','age','interval'].map(k=>k+' '+stats(k)), 'buffers KiB '+stats('bytes'),'tickHz/drawHz/dropped',rates.map(a=>a.join('/')).join(' '));
    }
  }
  } finally {await b.close()}

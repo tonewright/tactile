@@ -55,6 +55,24 @@ production hand-first sweep. An accurate parallel kernel can still change cloth 
 its ordering. Keep the production path on the CPU until trajectories, contact, failure and
 performance have been measured together with the host's rendering workload.
 
+### External sweep ownership
+
+The `compute` feature lets a host wrap a fit in `Compute`. Give the hand input to
+`ready()`, then call `prepare` once with record offsets for the current batch. Skip a piece
+when the call returns None. Batch pieces of the same knit. While work is pending the only
+pose available for mapping is the last committed one, with its matching splits. Copy
+positions back into `output` and call `complete(true)`, or call `complete(false)` on failure.
+A rejected result finishes the same prediction with the CPU sweep. Retrying the whole tick
+would double-count input and the fracture clock. Create a new wrapper for a new fit.
+
+The browser worker owns device scheduling. A batch has one GPU submission, one readback
+and no renderer fence. The host can reuse face and bend rows while an unchanged fit has
+the same topology. A split adds a point. Repair returns to the intact mesh. Invalidate
+the device cache on reset or refit, including a different fit with the same point count.
+For a native backend, the next target is to keep predictions, contact generation and
+pose mapping on the device so readback is outside the critical path. Keep comparing
+trajectories and physical damage as well as dispatch cost.
+
 ## Real fabric is a product goal
 
 1. **Calibrate on intact fabric.** Record pinch force, lift, profile, slip onset and recovery against measured

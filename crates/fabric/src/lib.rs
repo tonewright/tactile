@@ -34,3 +34,8 @@ mod tests;
 
 #[cfg(feature = "compute-probe")]
 pub use solver::probe::System;
+
+#[cfg(feature = "compute")]
+pub use solver::probe::{Buffers, Offsets};
+#[cfg(feature = "compute")]
+pub use tube::Compute;

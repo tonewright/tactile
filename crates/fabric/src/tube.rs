@@ -152,13 +152,15 @@ impl Tube {
     }
 }
 
-fn lifted((limb, weave, cloth): (&Limb, &Weave, &Cloth), at: P, one: &Ride) -> P {
+type Pose<'a> = (&'a [P], &'a [u32]);
+
+fn lifted((limb, weave, (points, rings)): (&Limb, &Weave, Pose<'_>), at: P, one: &Ride) -> P {
     let v = one.of[0] as usize;
-    if cloth.at()[v] == weave.worn[v] {
+    if points[v] == weave.worn[v] {
         return at;
     }
-    let moved = norm(sub(cloth.at()[v], weave.worn[v]));
-    let on = limb.over(at, cloth.ring(v));
+    let moved = norm(sub(points[v], weave.worn[v]));
+    let on = limb.over(at, rings[v]);
     let lift = LIFT * (moved / LIFT).min(1.0) * (-on.out.max(0.0) / LIFT).exp();
     add(at, scale(on.normal, lift))
 }
@@ -182,9 +184,9 @@ fn ways(weave: &Weave, at: &[P], ways: &mut Vec<[P; 2]>) {
 type Under = ([u32; 3], Vec<u32>);
 type Sewn = ([P; 3], P);
 
-fn upright((limb, cloth): (&Limb, &Cloth), at: &[P], (of, under): &Under) -> Sewn {
+fn upright(limb: &Limb, (at, rings): Pose<'_>, (of, under): &Under) -> Sewn {
     let anchor = scale(of.iter().fold([0.0; 3], |sum, &v| add(sum, at[v as usize])), 1.0 / 3.0);
-    let on = limb.over(anchor, cloth.ring(of[0] as usize));
+    let on = limb.over(anchor, rings[of[0] as usize]);
     let along = unit(sub(on.way, scale(on.normal, dot(on.way, on.normal)))).unwrap_or(on.way);
     let most = under.iter().map(|&v| dot(sub(at[v as usize], anchor), on.normal)).fold(0.0, f32::max);
     ([on.normal, along, cross(on.normal, along)], add(anchor, scale(on.normal, most)))
@@ -320,7 +322,7 @@ impl Garment {
         let hand =
             Hand { held: (0..rows * n).map(|v| v < n).collect(), sweep, gather: (knit.thick / grain.row).min(1.0) };
         let cloth = Cloth::new(&weave, &limb, &knit, (hand, (rows - 1) * n), down);
-        let sewn: Vec<Sewn> = under.iter().map(|under| upright((&limb, &cloth), &weave.worn, under)).collect();
+        let sewn: Vec<Sewn> = under.iter().map(|under| upright(&limb, (&weave.worn, cloth.pose().1), under)).collect();
         let rides = (0..places.len()).map(|v| {
             let on = &over[nearest.get(&piece[v]).copied().unwrap_or(v)];
             let (of, share) = tube.on(on.down, on.turn);
@@ -409,6 +411,10 @@ impl Garment {
             return;
         }
         let sample = self.cloth.step((&self.weave, &self.limb, &self.knit), travel, seconds, effort, fixed);
+        self.damage(sample);
+    }
+
+    fn damage(&mut self, sample: f32) {
         if sample == 0. {
             return;
         }
@@ -491,18 +497,18 @@ impl Garment {
 
     /// Where each of its own points is, and how it has turned.
     pub fn lies(&mut self) -> &[Lies] {
-        self.map_pose(true)
+        self.map_pose(true, None)
     }
 
     /// Map on the calling thread only. For a simulation worker sharing a
     /// machine with a game, this avoids enlisting the global Rayon pool.
     pub fn lies_serial(&mut self) -> &[Lies] {
-        self.map_pose(false)
+        self.map_pose(false, None)
     }
 
-    fn map_pose(&mut self, parallel: bool) -> &[Lies] {
+    fn map_pose(&mut self, parallel: bool, previous: Option<Pose<'_>>) -> &[Lies] {
         let Garment { limb, weave, cloth, rides, under, sewn, ways: out, lain, mapped, dirty, .. } = self;
-        let at = cloth.at();
+        let (at, rings) = previous.unwrap_or_else(|| cloth.pose());
         // Compare with the last *displayed* pose. There can be arbitrarily
         // many steps (or a reset) between two calls. A moved corner also
         // changes the normal and material direction at its one-ring neighbors.
@@ -512,7 +518,7 @@ impl Garment {
         mapped.resize(at.len(), ([0.; 3], u32::MAX));
         let mut changed = first;
         for (i, &point) in at.iter().enumerate() {
-            let key = (point, cloth.ring(i));
+            let key = (point, rings[i]);
             if !first && key != mapped[i] {
                 changed = true;
                 dirty[i] = true;
@@ -526,7 +532,7 @@ impl Garment {
             return lain;
         }
         ways(weave, at, out);
-        sewn.iter_mut().zip(under.iter()).for_each(|(sewn, under)| *sewn = upright((limb, cloth), at, under));
+        sewn.iter_mut().zip(under.iter()).for_each(|(sewn, under)| *sewn = upright(limb, (at, rings), under));
         let (out, sewn) = (&*out, &*sewn);
         lain.resize(rides.len(), Lies { at: [0.0; 3], turn: [[0.0; 3]; 3] });
         let map = |(lies, one): (&mut Lies, &Ride)| {
@@ -538,7 +544,7 @@ impl Garment {
             let off = (0..3).fold([0.0; 3], |sum, c| add(sum, scale(now[c], one.off[c])));
             let turn =
                 std::array::from_fn(|a| std::array::from_fn(|b| (0..3).map(|c| now[c][a] * one.rest[c][b]).sum()));
-            *lies = Lies { at: lifted((limb, weave, cloth), add(one.place(at, out, sewn), off), one), turn };
+            *lies = Lies { at: lifted((limb, weave, (at, rings)), add(one.place(at, out, sewn), off), one), turn };
         };
         if parallel {
             lain.par_iter_mut().zip(rides.par_iter()).with_min_len(1024).for_each(map);
@@ -595,3 +601,66 @@ fn sparse_mapping_matches_a_fresh_projection_including_after_reset() {
 #[cfg(test)]
 #[path = "fracture_tests.rs"]
 mod fracture_tests;
+
+/// Optional external sweep. The worker keeps ownership until the batch
+/// has completed. Do not mix host mutations into a pending substep.
+#[cfg(feature = "compute")]
+pub struct Compute {
+    garment: Garment,
+    buffers: crate::Buffers,
+    pending: Option<f32>,
+}
+
+#[cfg(feature = "compute")]
+impl Compute {
+    pub fn new(garment: Garment) -> Self {
+        Self { garment, buffers: crate::Buffers::default(), pending: None }
+    }
+
+    /// Access the fitted garment between submissions for input or mapping.
+    /// Create a new Compute if replacing the fit.
+    pub fn ready(&mut self) -> Option<&mut Garment> {
+        self.pending.is_none().then_some(&mut self.garment)
+    }
+
+    /// Predict, detect contacts and pack one 120 Hz step. None means the
+    /// piece was already submitted, is asleep, or the travel was invalid.
+    pub fn prepare(&mut self, travel: f32, offsets: crate::Offsets) -> Option<&crate::Buffers> {
+        if self.pending.is_some() || !travel.is_finite() {
+            return None;
+        }
+        let g = &mut self.garment;
+        self.pending = self.buffers.prepare(&mut g.cloth, &g.weave, &g.limb, &g.knit, travel, offsets);
+        self.pending.map(|_| &self.buffers)
+    }
+
+    /// Map only the last committed pose. Can overlap a pending device
+    /// solve without exposing predictions to the renderer.
+    pub fn lies_serial(&mut self) -> &[Lies] {
+        let (points, rings) = &self.buffers.previous;
+        self.garment.map_pose(false, self.pending.map(|_| (points.as_slice(), rings.as_slice())))
+    }
+
+    /// Split events for the same pose as lies_serial.
+    pub fn splits(&self) -> &[crate::Split] {
+        self.garment.splits()
+    }
+
+    /// Write solved positions in local point order.
+    pub fn output(&mut self) -> Option<&mut [[f32; 4]]> {
+        self.pending.map(|_| self.buffers.positions.as_mut_slice())
+    }
+
+    /// Commit once, including sleep, friction, slip and fracture. Pass
+    /// false to finish the same prediction on CPU if the device failed.
+    /// Returns true only for accepted external results.
+    pub fn complete(&mut self, accept: bool) -> bool {
+        let Some(sample) = self.pending.take() else {
+            return false;
+        };
+        let g = &mut self.garment;
+        let ok = self.buffers.complete(&mut g.cloth, &g.weave, &g.knit, accept);
+        g.damage(sample);
+        ok
+    }
+}

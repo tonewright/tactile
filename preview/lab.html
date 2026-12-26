@@ -23,8 +23,9 @@
 <label for="friction">Surface grip <output id="gripValue">1.0×</output></label>
 <input id="friction" type="range" min="0.2" max="2" step="0.1" value="1">
 <label class="toggle"><input id="fine" type="checkbox" checked> Fine simulation</label>
+<div class="switches"><label class="toggle"><input id="compute" type="checkbox"> GPU solver</label><output id="backend">CPU</output></div>
 <small>Grip and resolution changes reset the sleeve.</small>
-<div class="readout"><div><span title="Fixed 120 Hz physics on a worker">120 Hz solve</span><b id="ms">—</b></div><div><span>Active points</span><b id="active">—</b></div></div>
+<div class="readout"><div><span id="rate" title="120 Hz target on a worker">Tick time</span><b id="ms">—</b></div><div><span>Active points</span><b id="active">—</b></div></div>
 <button id="reset">↺ &nbsp; Reset sleeve</button>
 </aside>
 </main>

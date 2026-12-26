@@ -10,6 +10,10 @@ const source=readFileSync(new URL("motion.js",import.meta.url),"utf8");
 let now=0,timer;
 const queue=[],self={};
 runInNewContext(source+"\nmotionWorker()",{
+  async createCompute(){
+    if(!device)throw Error("No adapter");
+    return device;
+  },
   self,WebAssembly,performance:{timeOrigin:0,now:()=>now},
   setTimeout(fn,delay){return timer={at:now+delay,fn};},
   clearTimeout(){timer=null;},
@@ -79,3 +83,46 @@ while(timer){
   assert.ok(queue[0].ticks<700);
 }
 assert.equal(queue[0].active,0);
+
+// A missing adapter must not swallow a grab queued during initialization.
+while(queue.length)consume();
+let device=null;
+const flush=()=>new Promise(resolve=>setImmediate(resolve));
+send({...reset,epoch:3,gpu:true});
+send(grab);
+await flush();
+assert.equal(queue.shift().reason,"No adapter");
+consume();
+advance();
+assert.equal(queue[0].ticks,1);
+consume();
+
+// Interrupt one pending step. Keep the CPU fallback, a queued release
+// and the next reset in order, even while the pacer fires again.
+let resume,closed=false;
+device={
+  async solve([{sim}]){
+    assert.ok(sim.prepare_compute(0,0,0,0,0));
+    await new Promise(resolve=>resume=resolve);
+    assert.ok(sim.complete_compute(false)<0);
+    throw Error("Lost device");
+  },
+  close(){closed=true;}
+};
+send({...reset,epoch:4,gpu:true});send(grab);
+await flush();
+assert.equal(queue.shift().backend,"WebGPU");
+consume();
+advance();
+send({release:true});
+advance();
+assert.equal(queue.length,0);
+send({...reset,epoch:5});
+resume();
+await flush();
+assert.ok(closed);
+assert.equal(queue.shift().reason,"Lost device");
+assert.equal(queue[0].ticks,1);
+assert.equal(queue[1].epoch,5);
+assert.equal(queue[1].ticks,0);
+assert.equal(timer,null);

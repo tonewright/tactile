@@ -50,6 +50,8 @@ jobs:
           node --check preview/pair.js
           node preview/check-surface.mjs
           node preview/check-worker.mjs
+          node --check preview/compute.js
+          node --check preview/check-compute.cjs
           node --check preview/gpu.cjs
           node --check preview/profile.cjs
           node --check preview/tears.js

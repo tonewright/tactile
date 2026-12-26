@@ -18,7 +18,7 @@ Open `target/Tactile.html` in a WebGL 2 browser with WebAssembly SIMD. For older
 
 Grab the edge to gather the cuff, or pull outward near a silhouette and let go.
 Compare the same motion with different grip and pressure. **Stretch**
-shows local area change. **120 Hz solve** measures one WebAssembly physics tick on the simulation worker. The readout retains the last
+shows local area change. The lab shows the measured tick rate and the most recent worker solve time. The readout retains the last
 active frame while the simulation sleeps.
 
 The [lab](preview/README.md) runs the same Rust knit implementation as a native caller. It includes a
@@ -84,6 +84,13 @@ already schedules jobs can call `tick` and `lies_serial` on its own worker witho
 See [the paced native example](crates/lab/examples/budget.rs) and [the measurements and GPU experiment](preview/PERFORMANCE.md).
 A 120 Hz game has 8.33 ms for all work. Check render-thread cost, worker occupancy and GPU contention
 independently in the target game. Light is the default for fitted pairs.
+
+**GPU solver** opts into a live WebGPU experiment in the lab. Choose **Both legs** to exercise
+two fitted pieces with the same motion. The worker batches the elastic, contact and grip sweeps
+and commits the result before detecting the next set of contacts. The default CPU worker still
+has the better overall margin in the [paired Fine tests](preview/PERFORMANCE.md#live-webgpu-worker).
+The native library exposes the external sweep interface through its optional `compute` feature.
+The WebGPU driver lives in the lab.
 
 ## Pull until the knit breaks
 

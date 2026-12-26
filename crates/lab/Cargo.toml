@@ -11,7 +11,7 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-tactile-fabric.workspace = true
+tactile-fabric = { workspace = true, features = ["compute"] }
 tactile-touch.workspace = true
 tactile-tear.workspace = true
 
