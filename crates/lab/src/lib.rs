@@ -33,7 +33,9 @@ pub fn sleeve(fine: bool, grip: f32) -> Garment {
     let mut knit = STOCKING;
     knit.grip *= grip;
     knit.slip *= grip;
-    Garment::new(&places, &triangles, limb, knit, grain, [0., 0., -1.]).unwrap()
+    let mut garment = Garment::new(&places, &triangles, limb, knit, grain, [0., 0., -1.]).unwrap();
+    garment.set_compression(true);
+    garment
 }
 
 #[cfg(target_arch = "wasm32")]

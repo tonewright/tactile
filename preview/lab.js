@@ -6,8 +6,15 @@ async function start(){
   const n=sim.around(),rows=sim.rows(),draw=renderer(canvas,n,rows);
   const points=new Float32Array(n*rows*3);
   let scale=1,heat=false,held=false,last,demo=null,pointer=null;
-  function show(){draw(points,heat,scale)}
-  const physics=motion(module,[null],tick,pose=>points.set(pose.points));
+  let profile=null;
+  function show(){draw(points,heat,scale,profile)}
+  const physics=motion(module,[null],tick,pose=>{
+    points.set(pose.points);
+    if(pose.skin){
+      if(profile?.length!==pose.skin.length)profile=new Float32Array(pose.skin.length);
+      profile.set(pose.skin);
+    }else profile=null;
+  });
   function resize(){
     const dpr=Math.min(devicePixelRatio,2);
     canvas.width=canvas.clientWidth*dpr;canvas.height=canvas.clientHeight*dpr;

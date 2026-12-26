@@ -12,6 +12,8 @@ use contour_math::lanes::Four;
 #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
 use wasm::Four;
 
+mod cuff;
+pub use cuff::Indent;
 mod fracture;
 pub use fracture::{Direction, Fracture, Split};
 mod knit;

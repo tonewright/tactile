@@ -62,14 +62,25 @@ fn pull(g: &mut Garment, vertex: usize, mut travel: f32) -> f32 {
 For a local pinch, call `pinch_local` in place of `pinch`. At an opening this lets the untouched side
 move under tension. The original `pinch` gathers the whole opening when a hold includes the rim.
 For an outward turn use `roll_cuff(vertex, force, reach)` or the native worker’s `Action::Roll`.
-The hold must reach the opening. Drag down the limb to feed cloth into the roll. On release the
-guide switches off and `let_go` returns the travel of the roll front.
+Start at the opening or pick the outside of an existing roll. Drag down the limb to wind or
+back up to unwind. Neighbouring sectors follow through tension and friction. On release the
+guide switches off and `let_go` returns the travel at the grip.
 Keep stepping with the returned edge travel while `moving() > 0`. Consume `lies()` after the step on each
 displayed frame. Wake on new input even when the last step slept. The local grip yields contact by contact, switching from static friction to sliding friction as the
 load grows. Read cumulative slip with `Garment::slip()` before release. `LACE`, `SHEER` and `FISHNET` supply
 different effective properties for experiments. They have not been calibrated to physical samples.
 A host owns picking, frame scheduling,
 bindings and persistence. It must clear a held point when the surface identity changes.
+
+### Compress the support under a roll
+
+Call `garment.set_compression(true)` before rolling if the host can move its underlying mesh.
+The default is rigid. Before moving the garment to a worker, cache `(turn, down, normal)`
+from `garment.support_location(rest_point)` for each supporting vertex in limb space.
+On each new pose, evaluate `Indent::at(&pose.compression, turn, down)` and subtract that
+signed distance times the outward normal from the rest point. Direct callers use
+`garment.compression()`. An empty profile restores the rest surface. Recompute shading
+normals where appropriate. The portable and fitted previews both enable this response.
 
 ## Share the frame with a game
 

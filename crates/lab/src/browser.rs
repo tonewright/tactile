@@ -56,6 +56,16 @@ pub extern "C" fn release() -> f32 {
     })
 }
 #[no_mangle]
+pub extern "C" fn indent_count() -> usize {
+    scene(|s| s.garment.compression().len())
+}
+
+#[no_mangle]
+pub extern "C" fn indents() -> *const tactile_fabric::Indent {
+    scene(|s| s.garment.compression().as_ptr())
+}
+
+#[no_mangle]
 pub extern "C" fn contacts() -> usize {
     scene(|s| s.garment.contacts())
 }

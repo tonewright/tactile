@@ -5,6 +5,7 @@
 //! Liu, Yang and Yuksel, *Vertex Block Descent*, 2024), from the hand down, so that a pull reaches the whole piece in a
 //! sweep.
 
+use crate::cuff::Roll;
 use crate::Four;
 use contour_math::single::{add, dot, norm, scale, sub};
 
@@ -92,7 +93,11 @@ pub struct Cloth {
     left: bool,
     local: bool,
     half: bool,
-    roll: Option<Roll>,
+    pub(crate) roll: Option<Roll>,
+    pub(crate) soft: bool,
+    round: usize,
+    // Half-column in the staggered material grid, inherited by split points.
+    sector: Vec<u32>,
 }
 
 /// The points a hand holds; for each point, where on the limb the hand's sweep of it starts and how much limb is left past
@@ -125,49 +130,6 @@ pub(crate) enum Grip {
     Local,
     Gather,
     Roll,
-}
-
-#[derive(Clone, Copy, Debug)]
-struct Roll {
-    start: P,
-    stiffness: f32,
-    core_squared: f32,
-    pitch: f32,
-}
-
-impl Roll {
-    fn new(start: P, holds: f32, knit: &Knit) -> Self {
-        // Bending length under the fitted hoop tension. Limit the
-        // fingertip radius to what the two lab grids can represent.
-        let tension = (knit.round * knit.worn_round).max(1.);
-        let core = (3.5 * (knit.bend / tension).sqrt()).clamp(0.0045, 0.009);
-        Self {
-            start,
-            stiffness: HAND * 0.35 * (holds / 12.).min(1.),
-            core_squared: core * core,
-            pitch: knit.thick * 1.3 / std::f32::consts::PI,
-        }
-    }
-
-    // Walk from the moving tangent toward the original free edge.
-    // Approximate cross-sectional area increases with fed length and
-    // yarn thickness. The oval and lag model compression by the fingers.
-    // These are soft spring targets in the local limb frame.
-    fn guide(self, travel: f32, depth: f32, normal: P) -> Option<(f32, f32, f32)> {
-        let near = (0.5 + 0.5 * dot(normal, self.start)).clamp(0., 1.);
-        let fed = travel - 0.026 * (1. - near) * (travel / 0.04).min(1.);
-        if depth >= fed {
-            return None;
-        }
-        let radius = |length| f32::sqrt(self.core_squared + self.pitch * length);
-        let outer = radius(fed);
-        let r = radius(depth);
-        let angle = 2. * (fed - depth) / (outer + r);
-        // First harmonic correction for unequal arc speed on an ellipse.
-        let (sin, cos) = (angle - 0.10 * (2. * angle).sin()).sin_cos();
-        let k = self.stiffness * (0.035 + 0.965 * near * near * near);
-        Some((fed - 1.12 * r * sin, 0.76 * (outer - r * cos), k))
-    }
 }
 
 type Own = ([f32; 3], [f32; 6]);
@@ -217,6 +179,7 @@ impl Cloth {
     /// `down`.
     pub fn new(weave: &Weave, limb: &Limb, knit: &Knit, (hand, fixed): (Hand, usize), down: P) -> Cloth {
         let n = weave.worn.len();
+        let round = hand.held.iter().take_while(|&&v| v).count();
         let mut cloth = Cloth {
             at: weave.worn.clone(),
             speed: vec![[0.0; 3]; n],
@@ -227,6 +190,9 @@ impl Cloth {
             ring: vec![0; n],
             fit: vec![0.0; n],
             down: vec![0.0; n],
+            round,
+            sector: (0..n).map(|v| (2 * (v % round) + ((v / round) & 1)) as u32).collect(),
+            soft: false,
             held: hand.held,
             sweep: hand.sweep,
             gather: hand.gather,
@@ -280,7 +246,7 @@ impl Cloth {
         }
         copy_point!(
             at, speed, before, toward, grip, gripped, ring, fit, down, held, sweep, along, fixed, awake, still,
-            stirred, skin
+            stirred, skin, sector
         );
         if let Some(pinch) = &mut self.pinch {
             pinch.split(v, keep_new);
@@ -290,6 +256,9 @@ impl Cloth {
             self.awake[i] = !self.fixed[i];
         }
         self.layers.forget();
+        if let Some(roll) = &mut self.roll {
+            roll.split();
+        }
         self.rested = 0.;
     }
 
@@ -334,17 +303,27 @@ impl Cloth {
         ) else {
             return false;
         };
-        // A fingertip can hold a few strands at the opening without
-        // prescribing the position of every point around it.
-        if matches!(mode, Grip::Roll) && !pinch.hooks {
-            return false;
-        }
-        self.roll = matches!(mode, Grip::Roll).then(|| Roll::new(limb.over(centre, 0).normal, holds, knit));
-        self.half = false;
-        if self.roll.is_some() {
+        if matches!(mode, Grip::Roll) {
+            // A second grip can land on the outside wrap while the original
+            // rim is buried. Unturned material still needs to reach the rim.
+            let wrapped = !pinch.hooks
+                && self.roll.as_ref().is_some_and(|roll| {
+                    pinch.points().any(|v| self.down[v] - self.sweep[v][0] < roll.feed(self.sector[v]))
+                });
+            if !pinch.hooks && !wrapped {
+                return false;
+            }
+            let roll =
+                self.roll.get_or_insert_with(|| Roll::new(&weave.worn[..self.round], knit, self.soft, self.at.len()));
+            let contact = pinch.points().filter(|&v| wrapped || self.held[v]).map(|v| self.sector[v]);
+            self.hand = roll.grip(contact, holds);
+            pinch.hooks = true;
             pinch.start_roll();
             self.left = false;
+        } else if matches!(mode, Grip::Gather) {
+            self.roll = None;
         }
+        self.half = false;
         self.local = matches!(mode, Grip::Local);
         if self.local {
             pinch.friction(knit.grip, knit.slip);
@@ -398,16 +377,16 @@ impl Cloth {
         self.rested = 0.0;
         pinch.points().for_each(|v| self.still[v] = 0);
         if pinch.hooks {
-            if self.roll.is_some() {
+            if let Some(roll) = &self.roll {
+                for (v, s) in self.still.iter_mut().enumerate() {
+                    if roll.wake(self.sector[v], self.down[v] - self.sweep[v][0]) {
+                        *s = 0;
+                    }
+                }
                 if self.hand <= HOME {
                     self.left = false;
                     self.roll = None;
                     self.hand = 0.;
-                }
-                for (v, s) in self.still.iter_mut().enumerate() {
-                    if self.down[v] - self.sweep[v][0] <= self.hand {
-                        *s = 0;
-                    }
                 }
             }
             return Some(self.hand);
@@ -442,6 +421,9 @@ impl Cloth {
             None => travel,
         };
         if travel != self.hand {
+            if self.pinch.is_none() {
+                self.roll = None;
+            }
             self.left = false;
         }
         if travel == 0.0 && self.homing() && self.worn(weave) {
@@ -475,13 +457,9 @@ impl Cloth {
         let h = seconds / effort.steps as f32;
         let was = self.hand;
         self.rested = if travel == was { (self.rested + rest).min(SET) } else { 0.0 };
-        if travel != was {
+        if travel != was && self.roll.is_none() {
             for v in 0..self.at.len() {
-                let wake = if self.roll.is_some() {
-                    self.down[v] - self.sweep[v][0] <= travel.max(was) + knit.thick
-                } else {
-                    travel > was && self.along[v] < self.swept(v, travel) + knit.thick
-                };
+                let wake = travel > was && self.along[v] < self.swept(v, travel) + knit.thick;
                 if self.held[v] || wake {
                     self.still[v] = 0;
                 }
@@ -547,16 +525,18 @@ impl Cloth {
             let down = on.down - dot(on.way, self.at[v]);
             let mut target = if hand { self.swept(v, self.hand) - down } else { 0. };
             let (mut lift, mut curl) = (0., 0.);
-            if let Some(roll) = self.roll.filter(|_| !self.left) {
+            let dent = self.roll.as_ref().map_or(0., |roll| crate::Indent::at(&roll.indent, on.turn, on.down));
+            if let Some(roll) = self.roll.as_ref().filter(|_| !self.left && !self.local) {
                 let edge = self.sweep[v][0];
                 let depth = (self.down[v] - edge).max(0.);
-                let (along, height, k) = roll.guide(self.hand, depth, on.normal).unwrap_or((depth, 0., 0.));
+                let (along, height, k) = roll.guide(roll.feed(self.sector[v]), depth).unwrap_or((depth, 0., 0.));
                 target = edge + along - down;
-                lift = height - on.out + dot(on.normal, self.at[v]);
+                lift = height - dent - on.out + dot(on.normal, self.at[v]);
                 curl = k;
                 if let Some(p) = &mut self.pinch {
                     if let Some(j) = p.of(v) {
-                        let shift = add(scale(on.way, edge + along - on.down), scale(on.normal, height - on.out));
+                        let shift =
+                            add(scale(on.way, edge + along - on.down), scale(on.normal, height - dent - on.out));
                         p.turn(j, add(self.at[v], shift));
                     }
                 }
@@ -570,7 +550,7 @@ impl Cloth {
                 target,
                 lift,
                 curl,
-                floor,
+                floor: floor - dent,
                 rub,
             };
             self.toward[v] = add(self.at[v], scale(add(self.speed[v], scale(self.down_way, GRAVITY * h)), h));
@@ -579,6 +559,14 @@ impl Cloth {
     }
 
     fn substep(&mut self, weave: &Weave, limb: &Limb, knit: &Knit, h: f32, sweeps: u32) {
+        if let Some(roll) = self.roll.as_mut().filter(|_| !self.left && !self.local) {
+            roll.advance(self.hand, h, self.reach);
+            for (v, still) in self.still.iter_mut().enumerate() {
+                if roll.wake(self.sector[v], self.down[v] - self.sweep[v][0]) {
+                    *still = 0;
+                }
+            }
+        }
         self.predict(weave, limb, knit, h);
         let n = self.at.len();
         let mut awake = std::mem::take(&mut self.order);
@@ -628,6 +616,9 @@ impl Cloth {
             let Skin { normal, out, floor, rub, way, down, .. } = self.skin[v];
             self.along[v] = down + dot(way, self.at[v]);
             let press = PUSH * (floor - out - dot(normal, self.at[v])).max(0.0);
+            if let Some(roll) = &mut self.roll {
+                roll.press(v, self.sector[v], self.down[v] - self.sweep[v][0], press * weave.area[v]);
+            }
             let off = sub(self.at[v], self.grip[v]);
             let aside = sub(off, scale(normal, dot(off, normal)));
             let (long, most) = (norm(aside), rub * press / HOLD);
@@ -641,6 +632,9 @@ impl Cloth {
                     touch.of.iter().for_each(|&o| self.still[o as usize] = 0);
                 }
             }
+        }
+        if let Some(roll) = &mut self.roll {
+            roll.compress(&self.sweep, h);
         }
         for v in (0..n).filter(|&v| self.still[v] == STILL) {
             self.speed[v] = [0.0; 3];

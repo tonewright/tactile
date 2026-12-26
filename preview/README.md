@@ -83,8 +83,10 @@ these contiguous little-endian arrays in order.
 The fitted pair uses `Garment::pinch_local` for ordinary drags. **Cuff pinch** lets the rest of the
 opening respond through knit tension. **Cuff roll** uses `Garment::roll_cuff`. Use **Zoom cuff** and
 watch the top trim turn under the next layer. To try it by hand, hold Alt as you grab the top rim,
-drag down, then reverse before letting go to unwind. Release to see the layers settle. The portable
-sleeve supports the same gesture. See the [photo comparison](../DECISIONS.md#rolling-an-opening).
+drag down, then pause. The grabbed section turns first and neighbouring sections catch up.
+Release to see the layers settle, then Alt-drag the wrapped band up to unwind. Watch the leg
+silhouette just above the band. Pressure under the roll draws the support inward and displaces
+a little tissue alongside it. The portable sleeve supports the same gesture. See the [photo comparison](../DECISIONS.md#rolling-an-opening).
 
 The fitted view estimates opacity from
 coverage, area change and viewing angle. Overlaps accumulate attenuation before shading the nearest

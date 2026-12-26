@@ -34,18 +34,31 @@ function renderer(canvas,n,rows,pair=false) {
     uniform bool pair;
     uniform highp int mode;
     uniform vec2 shadowFit;
+    uniform vec2 band[48]; // limb distance and compression in metres
+    uniform int sizeSkin;
     out vec3 norm,uv,world,shadow;
     out float height;
     void main(){
       float c=cos(view.x),s=sin(view.x);
       mat2 orbit=mat2(c,s,-s,c);
-      vec2 p=orbit*position.xy;
-      gl_Position=vec4((vec2(p.x,position.z)+view.yz)*scale,-p.y*3.,1.);
+      vec3 pos=position,n=normal;
+      if(mode<0&&sizeSkin>0){
+        float x=fract(material.x)*float(sizeSkin);
+        int i=int(x)%sizeSkin;
+        vec2 dent=mix(band[i],band[(i+1)%sizeSkin],fract(x));
+        // The CPU contact surface uses the same compact footprint (Indent::at).
+        float z=clamp((material.y-dent.x)/.045,-1.,1.);
+        float q=z*z,w=1.-q;
+        pos-=n*(dent.y*(1.-5.*q)*w*w*w);
+        n.z+=dent.y*2.*z*(8.-20.*q)*w*w/.045;
+      }
+      vec2 p=orbit*pos.xy;
+      gl_Position=vec4((vec2(p.x,pos.z)+view.yz)*scale,-p.y*3.,1.);
       // Project along the key light. Both projections use metres, so the
       // separation threshold below stays constant as the camera zooms.
-      shadow=vec3(vec2(p.x+p.y,position.z-shadowFit.x-.611111*p.y)*shadowFit.y,-p.y*3.);
+      shadow=vec3(vec2(p.x+p.y,pos.z-shadowFit.x-.611111*p.y)*shadowFit.y,-p.y*3.);
       if(mode==4)gl_Position=vec4(shadow,1.);
-      world=vec3(p,position.z); norm=vec3(orbit*normal.xy,normal.z); uv=material; height=length(position.xy)-.05;
+      world=vec3(p,pos.z); norm=vec3(orbit*n.xy,n.z); uv=material; height=length(position.xy)-.05;
     }`);
   shader(gl.FRAGMENT_SHADER,`
     in vec3 norm,uv,world,shadow;
@@ -182,7 +195,12 @@ function renderer(canvas,n,rows,pair=false) {
   gl.uniform1i(gl.getUniformLocation(program,"pair"),+pair);
   const orbit=gl.getUniformLocation(program,"view");
   gl.uniform3f(orbit,0,0,.12);
-  if(pair) return fittedRenderer(gl,canvas,scale,mode,orbit,program);
+  const sizeSkin=gl.getUniformLocation(program,"sizeSkin"),band=gl.getUniformLocation(program,"band[0]");
+  function compress(profile){
+    gl.uniform1i(sizeSkin,profile?profile.length/2:0);
+    if(profile)gl.uniform2fv(band,profile);
+  }
+  if(pair) return fittedRenderer(gl,canvas,scale,mode,orbit,program,compress);
   const data=new Float32Array((n+1)*rows*9),ix=[];
   for(let j=0;j<rows-1;j++)for(let i=0;i<n;i++){
     const a=j*(n+1)+i,b=a+n+1;
@@ -201,6 +219,7 @@ function renderer(canvas,n,rows,pair=false) {
         const x=Math.cos(theta),y=Math.sin(theta);
         data[k]=x*.049;data[k+1]=y*.049;data[k+2]=.013-.266*j/(rows-1);
         data[k+3]=x;data[k+4]=y;data[k+5]=0;
+        data[k+6]=-i/n;data[k+7]=-data[k+2];
         continue;
       }
       const a=index(j,i),l=index(j,i-1),r=index(j,i+1),t=index(j-1,i),b=index(j+1,i);
@@ -216,7 +235,8 @@ function renderer(canvas,n,rows,pair=false) {
     gl.uniform1i(mode,view);gl.bufferSubData(gl.ARRAY_BUFFER,0,data);
     gl.drawElements(gl.TRIANGLES,ix.length,gl.UNSIGNED_SHORT,0);
   }
-  return (points,heat,px)=>{
+  return (points,heat,px,profile)=>{
+    compress(profile);
     gl.viewport(0,0,canvas.width,canvas.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     gl.uniform2f(scale,2*px/canvas.clientWidth,2*px/canvas.clientHeight);
     draw(null,-1);draw(points,+heat);

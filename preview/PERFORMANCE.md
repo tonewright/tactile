@@ -142,3 +142,37 @@ Each run used a warm-up and two measured drags. No simulation ticks were skipped
 Presentation varied even with spare worker time. During the first hard pull test the
 competing context also slowed to 86–112 Hz. Roll draw intervals reached 14 ms at p95
 in both runs. These results leave the in-game frame budget open.
+
+## Local propagation and compression
+
+Windows i9-13900KF, RTX 4090, release Rust and the same two fitted lace stockings,
+one warm-up and two measured simultaneous 90-tick drags per run. Both native runs used
+the default pair of workers and the same 120 Hz clock. These timings include the
+support profile. No splits occurred on rolls. The hard pulls gave 20 total Fine splits.
+
+| Roll | Host median / p95 ms | Worker median / p95 ms | Late polls | Over budget / batches |
+| --- | ---: | ---: | ---: | ---: |
+| Light | 0.010 / 0.019 | 1.25 / 2.54 | 0 | 0 / 180 |
+| Light repeat | 0.011 / 0.019 | 1.30 / 3.17 | 0 | 0 / 180 |
+| Fine | 0.010 / 0.026 | 1.98 / 6.73 | 5 | 2 / 175 |
+| Fine repeat | 0.011 / 0.017 | 1.80 / 4.14 | 1 | 1 / 180 |
+
+Chrome 159, ANGLE D3D11, release SIMD Wasm, 1250 × 940 and the same 5.07 ms
+competing graphics pass. The first two runs used `0 roll,hard --both --fine --load=52`.
+The last run exercised both grids with `0 roll --both --load=52`. Ranges cover the two
+measured drags per case. Skips are summed across both drags.
+
+| Motion | Ticks/s | Fresh draws/s | Work median / p95 ms | Main p95 ms | Skipped ticks |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fine roll | 109–118 | 100–114 | 3.6 / 12.5 | 0.9 | 7 |
+| Fine roll repeat | 119 | 118–119 | 3.5 / 6.6 | 1.0 | 0 |
+| Light roll | 119–120 | 118–119 | 3.2 / 4.5 | 1.1 | 0 |
+| Fine roll after Light | 112–118 | 98–117 | 5.0 / 11.4 | 1.1 | 5 |
+| Fine hard pull | 120 | 120 | 2.3 / 4.2 | 0.8 | 0 |
+| Fine hard pull repeat | 120 | 115–119 | 2.5 / 4.5 | 0.8 | 0 |
+
+The slower worker's Fine roll solve p95 ranged from 3.4 to 4.7 ms and mapping p95
+from 3.1 to 5.3 ms. These percentiles need not occur together. The slowest runs
+exceeded the 8.33 ms frame interval. There is no consistent Fine headroom guarantee.
+Keep Light as the fitted default and measure the native host before spending more of
+its frame budget. Include a long hold, release, regrip and simultaneous camera motion.

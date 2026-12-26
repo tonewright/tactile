@@ -1,5 +1,5 @@
 // Optional local lab. The two sides have independent solver state and share a single depth buffer.
-function fittedRenderer(gl,canvas,scale,mode,orbit,program){
+function fittedRenderer(gl,canvas,scale,mode,orbit,program,compress){
   const mapped=gl.getUniformLocation(program,"mapped");
   const torn=gl.getUniformLocation(program,"torn");
   gl.uniform1i(gl.getUniformLocation(program,"damageMap"),4);
@@ -57,10 +57,19 @@ function fittedRenderer(gl,canvas,scale,mode,orbit,program){
     });
     gl.uniform1i(mapped,1);
   }
-  function put(points,indices,coord){
+  function put(points,indices,coord,outer){
     const vao=gl.createVertexArray();gl.bindVertexArray(vao);
     const vbo=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,vbo);
-    gl.bufferData(gl.ARRAY_BUFFER,vertexStream(points,indices,coord).data,gl.DYNAMIC_DRAW);
+    const {data}=vertexStream(points,indices,coord);
+    if(outer){
+      // Orient the support toward the original surface even on reversed islands.
+      for(let i=0,v=0;i<data.length;i+=9,v+=3){
+        if(data[i+3]*(outer[v]-points[v])+data[i+4]*(outer[v+1]-points[v+1])<0){
+          data[i+3]*=-1;data[i+4]*=-1;data[i+5]*=-1;
+        }
+      }
+    }
+    gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW);
     for(let i=0;i<3;i++){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,3,gl.FLOAT,false,36,i*12);}
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);
@@ -156,7 +165,10 @@ function fittedRenderer(gl,canvas,scale,mode,orbit,program){
     gl.uniform1i(shadowEnabled,+shade);
     gl.viewport(0,0,canvas.width,canvas.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     gl.uniform2fv(scale,projection);
-    for(const p of parts)p.support.draw(-1);
+    for(const p of parts){
+      compress(p.profile);
+      p.support.draw(-1);
+    }
     const layers=bundle&&!heat;
     gl.enable(gl.BLEND);
     gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
@@ -191,6 +203,35 @@ function surface(bytes,count){
   const binding=new Uint32Array(bytes.buffer,8+nv*20+nt*12,nv);
   if(binding.some(v=>v<0xfffffffe&&v>=count)||triangles.some(v=>v>=nv))throw Error("Invalid surface index");
   return {rest,uv,triangles,binding};
+}
+
+// Bake limb coordinates once for the support. Use the same planes and
+// angle convention as the fitted limb, including tilted and curved sections.
+function supportCoordinates(points,rings,nr,sides){
+  const coords=new Float32Array(points.length/3*2),stride=9+sides;
+  const along=new Float32Array(nr),axes=[];
+  for(let i=0;i<nr;i++){
+    const j=i*stride;
+    const [x,y,z,u,v,w]=rings.subarray(j+3,j+9);
+    axes.push([y*w-z*v,z*u-x*w,x*v-y*u]);
+    if(i){
+      const step=axes[i].reduce((d,a,k)=>d+.5*(a+axes[i-1][k])*(rings[j+k]-rings[j-stride+k]),0);
+      along[i]=along[i-1]+Math.max(.0001,step);
+    }
+  }
+  let i=0;
+  for(let k=0;k<points.length;k+=3){
+    const past=j=>axes[j][0]*(points[k]-rings[j*stride])+axes[j][1]*(points[k+1]-rings[j*stride+1])+axes[j][2]*(points[k+2]-rings[j*stride+2]);
+    while(i&&past(i)<0)i--;
+    while(i<nr-2&&past(i+1)>0)i++;
+    const a=past(i),s=a/Math.max(.0001,a-past(i+1)),t=Math.max(0,Math.min(1,s));
+    const at=j=>rings[i*stride+j]*(1-t)+rings[(i+1)*stride+j]*t;
+    const x=points[k]-at(0),y=points[k+1]-at(1),z=points[k+2]-at(2);
+    const dot=j=>x*at(j)+y*at(j+1)+z*at(j+2);
+    coords[k/3*2]=Math.atan2(dot(6),dot(3))/(2*Math.PI);
+    coords[k/3*2+1]=along[i]+s*(along[i+1]-along[i]);
+  }
+  return coords;
 }
 
 function specimen(bytes,renderer,source){
@@ -232,12 +273,13 @@ function specimen(bytes,renderer,source){
   }
   const intact=visible.slice();
   const cloth=renderer.put(rest,visible,uv);
-  const support=renderer.put(skin,faces);
+  const support=renderer.put(skin,faces,supportCoordinates(skin,rings,nr,sides),rest);
   const p={cloth,support,points:positions.slice(),limits,low,high};
   if(source)p.surface={rest,uv,faces:visible,intact,posed:rendered,skin,binding:source.binding};
   p.input={bytes,mesh:{positions,rest,uv,visible,binding:source?.binding}};
   p.splits=0;
   p.repair=()=>{
+    p.profile=null;
     p.points.set(positions);
     if(rendered)rendered.set(rest);
     if(p.splits){
@@ -245,7 +287,11 @@ function specimen(bytes,renderer,source){
       p.splits=0;
     }
   };
-  p.update=({points,vertices,ranges,fracture})=>{
+  p.update=({points,vertices,ranges,fracture,skin:profile})=>{
+    if(profile){
+      if(p.profile?.length!==profile.length)p.profile=new Float32Array(profile.length);
+      p.profile.set(profile);
+    }else p.profile=null;
     p.points.set(points);
     if(fracture){
       cloth.topology(fracture.removed);

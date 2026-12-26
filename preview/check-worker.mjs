@@ -23,7 +23,7 @@ function advance(delay=0){
 }
 function consume(){
   const {id,reuse}=queue.shift();
-  send(structuredClone({id,recycle:reuse},{transfer:reuse.map(p=>p.points.buffer)}));
+  send(structuredClone({id,recycle:reuse},{transfer:reuse.flatMap(p=>p.skin?[p.points.buffer,p.skin.buffer]:[p.points.buffer])}));
 }
 send({init:module,inputs:[null]});
 const sim=new WebAssembly.Instance(module).exports;
@@ -132,3 +132,20 @@ consume();
 send({release:true});
 advance();flush();
 assert.equal(queue[0].held,false);
+
+// Pressure samples follow the matching pose through the helper, the clock
+// and buffer recycling. A reset must clear the old support on both pieces.
+consume();
+send({...reset,epoch:5});flush();consume();
+const edge={vertex:0,by:[0,0,-.00135]};
+send({...grab,...edge,roll:true,mate:{...edge,index:1}});
+for(let tick=1;tick<=40;tick++){
+  advance();flush();
+  const [a,b]=queue[0].poses;
+  assert.equal(a.skin.length,64);
+  assert.deepEqual(a.skin,b.skin);
+  if(tick===40)assert.ok(a.skin[1]>.0001);
+  consume();
+}
+send({...reset,epoch:6,refit:false});flush();
+assert.ok(queue[0].poses.every(p=>!p.skin));

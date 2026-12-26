@@ -42,7 +42,9 @@ pub fn with_knit(words: &[u32], fine: bool, grip: f32, mut knit: tactile_fabric:
     let grain = if fine { FOLDS } else { Grain { round: 32, row: 0.009 } };
     knit.grip *= grip;
     knit.slip *= grip;
-    Garment::new(&places, &triangles, limb, knit, grain, down)
+    let mut garment = Garment::new(&places, &triangles, limb, knit, grain, down)?;
+    garment.set_compression(true);
+    Some(garment)
 }
 
 #[test]

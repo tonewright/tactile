@@ -64,6 +64,12 @@ function motionWorker(){
       const start=performance.now(),count=mesh?mesh.points.length:3*sim.rows()*sim.around();
       const points=slot.points??=new Float32Array(count);
       const pose={index,points};
+      const countSkin=sim.indent_count()*2;
+      if(countSkin){
+        if(!slot.skin||slot.skin.length!==countSkin)slot.skin=new Float32Array(countSkin);
+        slot.skin.set(new Float32Array(sim.memory.buffer,sim.indents(),countSkin));
+        pose.skin=slot.skin;
+      }else slot.skin=null;
       if(mesh){
         pose.fracture=mesh.fracture();
         if(pose.fracture){
@@ -93,7 +99,10 @@ function motionWorker(){
 
   function buffers(slot){
     if(!slot?.points)return [];
-    return slot.vertices?[slot.points.buffer,slot.vertices.buffer]:[slot.points.buffer];
+    const list=[slot.points.buffer];
+    if(slot.vertices)list.push(slot.vertices.buffer);
+    if(slot.skin)list.push(slot.skin.buffer);
+    return list;
   }
   function batch(n){
     // If both publications are with the renderer, keep stepping and
@@ -126,7 +135,7 @@ function motionWorker(){
     dirty=id===undefined;
     if(dirty)return;
     const poses=[local.pose,remote?.pose].filter(Boolean);
-    const reuse=poses.map(({index,points,vertices})=>({index,points,vertices}));
+    const reuse=poses.map(({index,points,vertices,skin})=>({index,points,vertices,skin}));
     const stamp=performance.timeOrigin+performance.now();
     const slip=(primary?remote:local)?.slip??0;
     postMessage({id,poses,reuse,epoch,serial,active,held,slip,solve:lastSolve,
@@ -262,6 +271,7 @@ function motion(module,inputs,tick,receive){
         for(const slot of frame.reuse){
           buffers.push(slot.points.buffer);
           if(slot.vertices)buffers.push(slot.vertices.buffer);
+          if(slot.skin)buffers.push(slot.skin.buffer);
         }
         worker.postMessage({id:frame.id,recycle:frame.reuse},buffers);
       }

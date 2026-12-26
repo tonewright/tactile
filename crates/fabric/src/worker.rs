@@ -48,6 +48,8 @@ pub enum Action {
 pub struct Pose {
     pub piece: usize,
     pub vertices: Vec<Lies>,
+    /// Compression samples for the support, synchronized with these vertices.
+    pub compression: Vec<crate::Indent>,
     pub splits: Arc<[Split]>,
     pub moving: usize,
     pub slip: Option<f32>,
@@ -140,6 +142,8 @@ impl Job {
         self.pose.travel = *travel;
         self.pose.moving = g.moving();
         self.pose.slip = g.slip();
+        self.pose.compression.clear();
+        self.pose.compression.extend_from_slice(g.compression());
         self.pose.vertices.clear();
         self.pose.vertices.extend_from_slice(g.lies_serial());
         // A split's banks are immutable until repair.
@@ -335,6 +339,7 @@ mod tests {
         let (points, faces) = tube(AROUND);
         let mut g = garment(&points, &faces).unwrap();
         assert!(g.enable_fracture(Fracture::default()));
+        g.set_compression(true);
         let mut serial = Worker::serial(vec![g.clone(); 3]).unwrap();
         let mut parallel = Worker::start(vec![g; 3], true).unwrap();
         let mut broke = false;
@@ -355,6 +360,8 @@ mod tests {
                     continue;
                 }
                 let action = match tick {
+                    0 if piece == 0 => Action::Roll { vertex: 0, newtons: 15., reach: 0.015 },
+                    1..=45 if piece == 0 => Action::Drag([0., 0., -0.00135]),
                     0 => Action::Grab {
                         vertex: 8 * AROUND as usize + piece,
                         newtons: 35.,
@@ -390,6 +397,10 @@ mod tests {
                 assert_eq!(a.slip, b.slip);
                 assert_eq!(a.splits, b.splits);
                 assert_eq!(a.vertices, b.vertices);
+                assert_eq!(a.compression, b.compression);
+                if a.piece == 0 && tick == 46 {
+                    assert!(a.compression[0].depth > 0.);
+                }
                 broke |= !b.splits.is_empty();
             }
         }

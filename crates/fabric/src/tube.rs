@@ -431,7 +431,27 @@ impl Garment {
         self.take(place, force, reach, Grip::Local)
     }
 
-    /// Guide the opening into an outward roll. The grip must reach the rim.
+    /// Enable a compliant support for future rolls. Leave this off when the host
+    /// cannot deform the supporting mesh. The setting persists across repairs.
+    pub fn set_compression(&mut self, enabled: bool) {
+        self.cloth.soft = enabled;
+        self.worn.soft = enabled;
+    }
+
+    /// Bind one finite rest point on the support before transferring the garment
+    /// to a worker. Returns (turn, distance down in metres, outward normal).
+    /// Cache these coordinates for [crate::Indent::at] across poses.
+    pub fn support_location(&self, point: P) -> (f32, f32, P) {
+        let on = self.limb.over(point, 0);
+        (on.turn, on.down, on.normal)
+    }
+
+    /// The current support profile for [crate::Indent::at]. An empty profile means rigid.
+    pub fn compression(&self) -> &[crate::Indent] {
+        self.cloth.roll.as_ref().map_or(&[], |r| &r.indent)
+    }
+
+    /// Guide the opening into an outward roll. Reach the rim or an existing wrap.
     /// Drag down the limb to wind, or back up to unwind.
     pub fn roll_cuff(&mut self, place: usize, force: f32, reach: f32) -> bool {
         self.take(place, force, reach, Grip::Roll)
@@ -680,4 +700,62 @@ fn the_turn_starts_at_the_hand_and_builds_a_smaller_ridge_in_sheer_knit() {
         last
     };
     assert!(measure(crate::SHEER) < measure(crate::LACE));
+}
+
+#[test]
+fn compression_follows_the_local_roll_and_persists_at_rest() {
+    use crate::tests::{limb, tube, AROUND};
+    let (places, triangles) = tube(AROUND);
+    for grain in [Grain { round: 32, row: 0.009 }, FOLDS] {
+        let mut g =
+            Garment::new(&places, &triangles, limb(&places, &triangles), crate::LACE, grain, [0., 0., -1.]).unwrap();
+        g.set_compression(true);
+        assert!(g.roll_cuff(0, 15., 0.015));
+        for i in 1..=90 {
+            g.drag([0., 0., -0.00135]);
+            g.tick(0.);
+            let profile = g.compression();
+            assert_eq!(profile.len(), grain.round);
+            assert!(profile.iter().all(|s| (0.0..=0.0045).contains(&s.depth)));
+            let far = grain.round / 2;
+            if i == 12 {
+                assert!(profile[0].depth > 0.0001);
+                assert!(profile[0].down > profile[far / 2].down);
+                assert_eq!(profile[far].depth, 0.);
+                assert!(g.limb.over(g.cloth.at()[far], 0).down < 0.003);
+            }
+            if i == 90 {
+                assert!(profile[far].down > 0.05 && profile[far].down + 0.01 < profile[0].down);
+                assert!(profile[far].depth > 0.001);
+                assert!(g.strain() < 0.85);
+            }
+        }
+        let t = g.let_go().unwrap();
+        for _ in 0..210 {
+            g.tick(t);
+        }
+        assert_eq!(g.moving(), 0);
+        let sample = g.compression()[0];
+        let (turn, down, normal) = g.support_location([0.05, 0., -sample.down]);
+        assert!((down - sample.down).abs() < 0.0001 && normal[0] > 0.99);
+        assert!(crate::Indent::at(g.compression(), turn, down) > 0.001);
+        assert!(sample.depth > 0.001);
+        assert_eq!(crate::Indent::at(g.compression(), 1., sample.down), sample.depth);
+        assert_eq!(crate::Indent::at(g.compression(), 0., sample.down + 0.06), 0.);
+        assert!(crate::Indent::at(g.compression(), 0., sample.down - 0.03) < 0.);
+        // Catch an outer wrap, then unwind it from the same material column.
+        assert!(!g.roll_cuff(12 * AROUND as usize, 15., 0.015));
+        assert!(g.roll_cuff(4 * AROUND as usize, 15., 0.015));
+        for _ in 0..100 {
+            g.drag([0., 0., 0.00135]);
+            g.tick(t);
+        }
+        assert_eq!(g.let_go(), Some(0.));
+        assert!(g.compression().is_empty());
+        g.again();
+        assert!(g.roll_cuff(0, 15., 0.015));
+        assert_eq!(g.compression()[0].depth, 0.);
+        g.again();
+        assert!(g.compression().is_empty());
+    }
 }

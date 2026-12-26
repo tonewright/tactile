@@ -121,12 +121,39 @@ A gather keeps the trim facing out and piles folds below it. A roll turns the tr
 buries it. Keep both controls. For a roll, guide the active rows around a moving tangent,
 using material distance along each column to place successive layers. A bending length under
 hoop tension sets the inner radius within the limits of the sample grids. The squared outer
-radius grows with thickness times fed length. The guide is strongest near the hand and the
-far side starts later. Feed up to 4 mm per substep, carrying excess drag while held.
+radius grows with thickness times fed length. The fingertip moves just the
+sectors it touches. Feed up to 4 mm per substep, carrying excess drag while held.
 Releasing removes the guide and wakes the turned layers for friction, contact and elastic
-recovery. The solver moves the actual mesh. The renderer follows it.
+recovery. Regripping an outside layer resumes from the local feed at that sector.
 
-### Visual checks
+### How the turn travels
+
+Each sector in the [rim model](crates/fabric/src/cuff.rs) stores wound length and velocity.
+The difference of the two neighbouring slopes drives the acceleration. Fitted hoop tension
+and areal density set an effective wave speed. Damping, grip and local contact load resist
+motion. An untouched section can remain still or continue winding when the hand stops.
+Limit the wave step by the narrowest sector and cap it at twelve subdivisions per cloth step.
+A half-column identifier keeps the staggered rows and any split copies on the same sector.
+This is a reduced model. The cross-section is still guided while held, and the rim model
+assumes a continuous opening even if individual grid points have split.
+
+### Pressure under the cuff
+
+Accumulate contact force per sector using the solved contact pressure times patch area.
+Keep the last contribution of sleeping points. Omitting them makes the skin recover while
+a tight stationary roll still rests on it. Smooth the load per unit width with the two
+neighbours. Use a saturating response with a 4.5 mm limit, 24 N/m half-response and a
+35 ms relaxation time. The signed profile has a central indentation and two small raised
+shoulders within 45 mm. Apply it to the collision floor and grip targets on the next step.
+This local approximation does not simulate a volume of soft tissue. The currently loaded
+sector is tracked in material coordinates and can drift from skin contact under strong shear.
+
+The native worker publishes a pair of floats per sector alongside the pose. Knit Studio
+recycles the transfer buffers, bakes support coordinates at fit time and samples the same
+profile in its vertex shader. Fine sends 384 extra bytes per active rolled piece and Light
+sends 256. A rigid host can omit this path. No new solve thread or draw pass is needed.
+
+### Visual checks on the earlier whole-opening guide (90a7ed9)
 
 Compare the rolled edge at the middle of the visible leg with the width of the leg directly
 below it. This rough image ratio helps compare photos at different scales.
@@ -145,5 +172,23 @@ below it. This rough image ratio helps compare photos at different scales.
 
 These are qualitative checks. The specimens differ in construction, camera angle and travel.
 The photos do not establish timing or forces. The turn is assisted and can look too regular.
-The model has no separate elastic garter or yielding skin, and grid contact can miss thin layers.
+Those captures used a rigid leg. There is no separate elastic garter, and grid contact can miss thin layers.
 A calibrated test would track marked rows on the same stocking through pull and release.
+
+### Checks for this version
+
+In the synthetic Fine lace tube with a 15 N grip, advancing 1.35 mm each tick moved
+the grabbed edge about 15 mm in the first 100 ms. The opposite edge moved less than
+1 mm. At 750 ms the edge positions were about 124 and 88 mm down the limb. Peak
+indentation in the grabbed sector measured about 2.3 mm then and 3.5 mm after
+release and settling. These are simulation observations. The tests allow variation
+between grids, require the far side to follow, and check regripping and unwinding.
+
+Keep this version focused on fitted tubes. The next integration check is a recorded
+two-piece pull in the target host with the wearer moving. Verify synchronization of
+garment and support poses, release and regrip across a delayed frame, and the cost
+of mapping and uploading both pieces. Compare Light and Fine against the same
+no-cloth run. Before claiming physical fidelity, film marked rows on an unsupported
+stocking and measure the rate of turn, diameter, indentation and recovery. Use those
+measurements to tune the guide and contact response. General panels, full tissue
+mechanics and yarn-scale tearing can follow separately.

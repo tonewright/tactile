@@ -123,6 +123,9 @@ if (process.argv[3]) {
         if (frame === 82) s.release();
       }
       assert.equal(sim.step(), scalar.step());
+      assert.equal(sim.indent_count(),mode==="roll"?(fine?48:32):0);
+      const profile=s=>Buffer.from(s.memory.buffer,s.indents(),8*s.indent_count());
+      assert.ok(profile(sim).equals(profile(scalar)));
       assert.equal(sim.contacts(), scalar.contacts());
       contacts += sim.contacts();
       assert.equal(sim.slip(), scalar.slip());
