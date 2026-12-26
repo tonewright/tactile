@@ -6,7 +6,8 @@ scalar output as `target/Tactile-scalar.html`, rebuild normally, then run
 `node preview/check.mjs target/Tactile.html target/Tactile-scalar.html`.
 There is no server, runtime package install or network request. The generated synthetic example is
 suitable for regression tests. Use Side pull and Cuff roll to replay a motion at fixed simulation steps.
-At low frame rates the replay slows down. Fine simulation uses 48 samples around and a 6.5 mm row pitch.
+The [120 Hz worker](PERFORMANCE.md) advances the simulation separately from the browser's paint loop.
+Fine simulation uses 48 samples around and a 6.5 mm row pitch.
 The lighter option uses 32 and 9 mm. Grip and resolution changes refit the specimen. Force applies on press.
 
 ## Fitted specimens
@@ -39,7 +40,7 @@ Keep private inputs and fitted outputs in ignored directories. No user meshes sh
 
 ## Benchmark protocol
 
-The native example discards a warm-up trial, checks finite mapped positions and times five runs of
+The native `measure` example discards a warm-up trial, checks finite mapped positions and times five runs of
 240 fixed steps per case. Each printed phase covers 30 frames per trial. Late samples are frames 210
 through 239. Mapping is deliberately forced even at rest. The browser skips sleeping pieces. Native
 timings exclude the graphics driver and the browser. Browser Solver excludes output mapping and drawing.
@@ -98,10 +99,15 @@ node preview/profile.cjs target/Tactile-local.html
 ```
 
 Append a zero-based style index to profile a different material. The benchmark opens the packaged file
-at 1250 by 940 CSS pixels. It replays local cuff, side and full roll actions in both modes. One warm-up
-and two recorded trials per case give 88 moving frames after dropping the first frame of each trial.
-It excludes reset time. CPU covers the animation callback including physics, mapping, normal updates and
-submission. GPU uses elapsed queries over the draw passes where supported. The two can overlap.
+at 1250 by 940 CSS pixels. Optionally append a comma-separated selection such as `roll,hard,edge`.
+One warm-up and two recorded trials per action cover ticks 3 through 90 of the drag. The number of
+displayed poses varies with refresh and load. Reset is excluded. Solve and map run on the worker.
+Map includes preparing normal, area and topology data. CPU covers the main animation callback,
+including buffer uploads and draw submission. Age is time from publication to main-thread collection.
+GPU uses elapsed queries over draw passes where supported. These costs overlap. The final triples
+give estimated physics and draw rates for each trial, then missed clock intervals.
+See [performance notes](PERFORMANCE.md) for the current results. The historical measurements
+below used 60 Hz, with simulation and mapping on the main thread.
 The buffer column sums `bufferSubData` payloads in KiB per callback, including changes to indices
 and yarn ends. It excludes texture uploads and allocation.
 Intervals are browser animation timestamps between rendered frames. These include the refresh cadence.

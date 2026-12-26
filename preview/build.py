@@ -52,6 +52,8 @@ subprocess.run(["cargo", "build", "--locked", "--release", "--target",
                 "wasm32-unknown-unknown", "-p", "tactile-lab"], check=True, env=build_env)
 binary = target / "wasm32-unknown-unknown/release/tactile_lab.wasm"
 html = (here / "lab.html").read_text(encoding="utf-8")
+runtime = ["motion.js"] + (["mesh.js"] if parts else [])
+html = html.replace("{{runtime}}", "\n".join((here / script).read_text(encoding="utf-8") for script in runtime))
 for name in ("style.css", "lab.js", "render.js"):
     source = "pair.js" if parts and name == "lab.js" else name
     html = html.replace("{{" + name + "}}", (here / source).read_text(encoding="utf-8"))

@@ -11,15 +11,19 @@ const {pathToFileURL}=require('node:url');
  await p.addInitScript(()=>{
    window.rows=[];
    window.run=0;
+   window.tactileSample=sample=>{window.sample=sample};
    const raf=window.requestAnimationFrame.bind(window);
    let last=0;
    window.requestAnimationFrame=cb=>raf(t=>{
      const mark=performance.now();
-     window.painted=false;window.bytes=0;cb(t);
+     window.painted=false;window.bytes=0;window.sample=null;cb(t);
      if(cb.name==='tick'&&window.painted){
        if(window.run>0){
          const frame=window.run++;
-         if(frame<=52)rows.push({frame,bytes:window.bytes/1024,solve:parseFloat(document.querySelector("#ms").textContent),cpu:performance.now()-mark,interval:t-last});
+         if(!window.sample||window.sample.ticks<=100){
+           if(frame>220)throw Error("No worker progress");
+           rows.push({frame,...window.sample,bytes:window.bytes/1024,cpu:performance.now()-mark,interval:t-last,t});
+         }
          else window.run=0;
        }
        last=t;
@@ -66,10 +70,10 @@ const {pathToFileURL}=require('node:url');
  });
  for(const fine of [false,true]){
    await p.locator('#fine').setChecked(fine);
-   const actions=await p.locator('#hard').count()?['edge','patch','roll','intact','hard']:['edge','patch','roll'];
+   const actions=process.argv[4]?.split(',')??(await p.locator('#hard').count()?['edge','patch','roll','intact','hard']:['edge','patch','roll']);
    for(const action of actions){
      if(action==='intact'||action==='hard')await p.locator('#rip').setChecked(action==='hard');
-     const all=[];
+     const all=[],rates=[];
      for(let rep=0;rep<3;rep++){
       await p.evaluate(id=>{window.rows=[];window.queries=[];document.querySelector('#'+id).click();window.run=1},action==='intact'?'hard':action);
       await p.waitForFunction(()=>window.run===0);
@@ -83,12 +87,17 @@ const {pathToFileURL}=require('node:url');
           if(valid&&rows[f-1]&&g.getQueryParameter(q,g.QUERY_RESULT_AVAILABLE))rows[f-1].gpu=g.getQueryParameter(q,g.QUERY_RESULT)/1e6;
           g.deleteQuery(q);
         }
-        return rows.slice(1,45);
+        return rows.filter(r=>r.ticks>2&&r.ticks<=90);
       });
-      if(rep)all.push(...measured);
+      if(measured.length<2)throw Error("Insufficient worker samples");
+      if(rep){
+        all.push(...measured);
+        const first=measured[0],last=measured.at(-1),seconds=(last.t-first.t)/1000;
+        rates.push([Math.round((last.ticks-first.ticks)/seconds),Math.round((measured.length-1)/seconds),last.skipped]);
+      }
      }
      const stats=k=>{const a=all.map(v=>v[k]).filter(Number.isFinite).sort((a,b)=>a-b);return [.5,.95].map(f=>a[Math.ceil(f*a.length)-1]?.toFixed(2)??'n/a').join('/')};
-     console.log(fine?'fine':'light',action,'n',all.length,'median/p95 ms',...['solve','cpu','gpu','interval'].map(k=>k+' '+stats(k)), 'buffers KiB '+stats('bytes'),'over 23ms',all.filter(r=>r.interval>23).length);
+     console.log(fine?'fine':'light',action,'n',all.length,'median/p95 ms',...['solve','map','cpu','gpu','age','interval'].map(k=>k+' '+stats(k)), 'buffers KiB '+stats('bytes'),'tickHz/drawHz/dropped',rates.map(a=>a.join('/')).join(' '));
    }
  }
  } finally {await b.close()}

@@ -91,6 +91,7 @@ pub struct Cloth {
     reach: f32,
     left: bool,
     local: bool,
+    half: bool,
 }
 
 /// The points a hand holds; for each point, where on the limb the hand's sweep of it starts and how much limb is left past
@@ -192,6 +193,7 @@ impl Cloth {
             reach: 0.0,
             left: false,
             local: false,
+            half: false,
         };
         let mut hint = 0;
         for v in 0..n {
@@ -280,6 +282,7 @@ impl Cloth {
         };
         // A fingertip can hold a few strands at the opening without
         // prescribing the position of every point around it.
+        self.half = false;
         self.local = local.is_some();
         if let Some((grip, slip)) = local {
             pinch.friction(grip, slip);
@@ -312,7 +315,13 @@ impl Cloth {
     pub fn drag(&mut self, by: P) {
         if let Some(pinch) = &mut self.pinch {
             pinch.drag(by);
-            pinch.points().for_each(|v| self.still[v] = 0);
+            // Preserve the sleep counter between halves of a continuous drag.
+            // A new impulse must still wake any point that went to sleep.
+            for v in pinch.points() {
+                if !self.half || self.still[v] >= STILL {
+                    self.still[v] = 0;
+                }
+            }
             self.rested = 0.0;
         }
     }
@@ -322,6 +331,7 @@ impl Cloth {
     pub fn let_go(&mut self, limb: &Limb) -> Option<f32> {
         let pinch = self.pinch.take()?;
         self.left = true;
+        self.half = false;
         // A patch can sleep under a stationary fingertip. Removing that constraint
         // changes its force balance even when the opening has not moved.
         self.rested = 0.0;
@@ -344,7 +354,14 @@ impl Cloth {
     }
 
     /// `seconds` on, the hand `travel` down the limb from where the fabric was worn.
-    pub fn step(&mut self, (weave, limb, knit): (&Weave, &Limb, &Knit), travel: f32, seconds: f32, effort: Effort) {
+    pub fn step(
+        &mut self,
+        (weave, limb, knit): (&Weave, &Limb, &Knit),
+        travel: f32,
+        seconds: f32,
+        effort: Effort,
+        fixed: bool,
+    ) -> f32 {
         let by = self.pinch.as_mut().map_or([0.0; 3], Pinch::going);
         let travel = match &self.pinch {
             Some(pinch) if pinch.hooks => (self.hooked + pinch.travel(limb, by)).clamp(0.0, self.reach.max(0.0)),
@@ -355,15 +372,36 @@ impl Cloth {
             self.left = false;
         }
         if travel == 0.0 && self.homing() && self.worn(weave) {
-            return;
+            return 0.;
         }
-        if self.pinch.is_none() && travel == self.hand && self.rested >= SET {
+        // The fitted local grip was calibrated with two substeps per
+        // damping and damage sample. Keep that material clock even when
+        // presenting each substep. Each new pinch starts a fresh pair.
+        let paired = fixed && self.local && (self.pinch.is_some() || self.left);
+        let second = paired && self.half;
+        self.half = paired && !second;
+        // A drag resets rested even between the two ticks.
+        let rest = if !paired {
+            seconds
+        } else if second && self.rested > 0. {
+            0.
+        } else {
+            2. * seconds
+        };
+        let damage = if !paired {
+            seconds
+        } else if second {
+            2. * seconds
+        } else {
+            0.
+        };
+        if !second && self.pinch.is_none() && travel == self.hand && self.rested >= SET {
             self.stilled();
-            return;
+            return 0.;
         }
         let h = seconds / effort.steps as f32;
         let was = self.hand;
-        self.rested = if travel == was { (self.rested + seconds).min(SET) } else { 0.0 };
+        self.rested = if travel == was { (self.rested + rest).min(SET) } else { 0.0 };
         if travel != was {
             for v in 0..self.at.len() {
                 if self.held[v] || travel > was && self.along[v] < self.swept(v, travel) + knit.thick {
@@ -386,6 +424,7 @@ impl Cloth {
                 }
             }
         }
+        damage
     }
 
     /// Whether it is worn again, each point then where it was made.
@@ -407,7 +446,7 @@ impl Cloth {
         self.awake.fill(false);
     }
 
-    fn substep(&mut self, weave: &Weave, limb: &Limb, knit: &Knit, h: f32, sweeps: u32) {
+    fn predict(&mut self, weave: &Weave, limb: &Limb, knit: &Knit, h: f32) {
         let n = self.at.len();
         for v in 0..n {
             self.awake[v] = self.still[v] < STILL && !self.fixed[v] && weave.area[v] > 0.0;
@@ -441,6 +480,11 @@ impl Cloth {
             self.toward[v] = add(self.at[v], scale(add(self.speed[v], scale(self.down_way, GRAVITY * h)), h));
             self.at[v] = add(self.at[v], scale(self.speed[v], h));
         }
+    }
+
+    fn substep(&mut self, weave: &Weave, limb: &Limb, knit: &Knit, h: f32, sweeps: u32) {
+        self.predict(weave, limb, knit, h);
+        let n = self.at.len();
         let mut awake = std::mem::take(&mut self.order);
         awake.clear();
         match &self.pinch {
@@ -626,3 +670,7 @@ fn rubbed(own: &mut Own, normal: P, aside: P, stiff: f32, by: f32) {
         own.1[at] += stiff;
     }
 }
+
+#[cfg(feature = "compute-probe")]
+#[path = "probe.rs"]
+pub(crate) mod probe;

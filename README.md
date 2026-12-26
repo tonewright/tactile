@@ -18,7 +18,7 @@ Open `target/Tactile.html` in a WebGL 2 browser with WebAssembly SIMD. For older
 
 Grab the edge to gather the cuff, or pull outward near a silhouette and let go.
 Compare the same motion with different grip and pressure. **Stretch**
-shows local area change. **Solver** measures the WebAssembly step alone. The readout retains the last
+shows local area change. **120 Hz solve** measures one WebAssembly physics tick on the simulation worker. The readout retains the last
 active frame while the simulation sleeps.
 
 The [lab](preview/README.md) runs the same Rust knit implementation as a native caller. It includes a
@@ -65,6 +65,25 @@ load grows. Read cumulative slip with `Garment::slip()` before release. `LACE`, 
 different effective properties for experiments. They have not been calibrated to physical samples.
 A host owns picking, frame scheduling,
 bindings and persistence. It must clear a held point when the surface identity changes.
+
+## Share the frame with a game
+
+The lab and the native worker use `Garment::tick(travel)`. It advances **one fixed 1/120 s tick**.
+At 60 Hz feed two successive inputs and map once. At 120 Hz feed one. Divide a frame's drag
+across the ticks it covers. Repeating the entire displacement doubles the pull speed.
+The configurable `step` interface above remains available. Keep one timing convention per hold.
+
+On native targets, [worker::Worker](crates/fabric/src/worker.rs) takes freshly fitted garments and
+runs all of them on one thread. Use one worker for the set. The host owns the clock and should
+retain the most recent display buffers per piece. Poll once per frame. Submit up to two ticks per
+piece when capacity is available. If busy, keep the last pose, retain button transitions and combine
+pending drag. Omit idle pieces. A completed pose includes its matching topology. Release and repair
+are explicit actions. Drop the worker off the render path before unloading the host. A host that
+already schedules jobs can call `tick` and `lies_serial` on its own worker without starting another.
+
+See [the paced native example](crates/lab/examples/budget.rs) and [the measurements and GPU experiment](preview/PERFORMANCE.md).
+A 120 Hz game has 8.33 ms for all work. Check render-thread cost, worker occupancy and GPU contention
+independently in the target game. Light is the default for fitted pairs.
 
 ## Pull until the knit breaks
 

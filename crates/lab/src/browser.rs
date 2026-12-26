@@ -64,10 +64,18 @@ pub extern "C" fn step() -> usize {
     })
 }
 #[no_mangle]
+pub extern "C" fn tick() -> usize {
+    scene(|s| {
+        s.garment.tick(s.travel);
+        s.garment.moving()
+    })
+}
+
+#[no_mangle]
 pub extern "C" fn positions() -> *const [f32; 3] {
     scene(|s| {
         s.points.clear();
-        s.points.extend(s.garment.lies().iter().map(|p| p.at));
+        s.points.extend(s.garment.lies_serial().iter().map(|p| p.at));
         s.points.as_ptr()
     })
 }

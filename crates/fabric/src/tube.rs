@@ -385,16 +385,36 @@ impl Garment {
         self.cloth.clone_from(&self.worn);
     }
 
-    /// Invalid durations and empty effort leave pending input intact.
+    /// Freeze one held substep for offline compute comparisons. Does not advance the garment.
+    #[cfg(feature = "compute-probe")]
+    pub fn compute_probe(&self) -> Option<crate::System> {
+        self.slip().map(|_| crate::System::capture(&self.cloth, &self.weave, &self.limb, &self.knit))
+    }
+
+    /// Advance exactly one 120 Hz tick. Give this call only this tick's hand
+    /// displacement. At 60 Hz issue two ticks, mapping once after both.
+    /// This keeps grip, slip and fracture independent of presentation cadence.
+    pub fn tick(&mut self, travel: f32) {
+        self.advance(travel, 1.0 / 120.0, Effort { steps: 1, ..crate::LIVE }, true);
+    }
+
     /// `seconds` on, the hand `travel` metres down the limb from where the garment was worn.
+    /// Invalid durations and empty effort leave pending input intact.
     pub fn step(&mut self, travel: f32, seconds: f32, effort: Effort) {
+        self.advance(travel, seconds, effort, false);
+    }
+
+    fn advance(&mut self, travel: f32, seconds: f32, effort: Effort, fixed: bool) {
         if seconds <= 0. || !seconds.is_finite() || !travel.is_finite() || effort.steps == 0 || effort.sweeps == 0 {
             return;
         }
-        self.cloth.step((&self.weave, &self.limb, &self.knit), travel, seconds, effort);
+        let sample = self.cloth.step((&self.weave, &self.limb, &self.knit), travel, seconds, effort, fixed);
+        if sample == 0. {
+            return;
+        }
         if let Some(history) = &mut self.fracture {
             if let Some(v) =
-                history.advance(&mut self.weave, &mut self.cloth, &mut self.rides, (&self.limb, &self.knit), seconds)
+                history.advance(&mut self.weave, &mut self.cloth, &mut self.rides, (&self.limb, &self.knit), sample)
             {
                 // Both banks changed connectivity even before they move.
                 if let Some(key) = self.mapped.get_mut(v) {
@@ -471,6 +491,16 @@ impl Garment {
 
     /// Where each of its own points is, and how it has turned.
     pub fn lies(&mut self) -> &[Lies] {
+        self.map_pose(true)
+    }
+
+    /// Map on the calling thread only. For a simulation worker sharing a
+    /// machine with a game, this avoids enlisting the global Rayon pool.
+    pub fn lies_serial(&mut self) -> &[Lies] {
+        self.map_pose(false)
+    }
+
+    fn map_pose(&mut self, parallel: bool) -> &[Lies] {
         let Garment { limb, weave, cloth, rides, under, sewn, ways: out, lain, mapped, dirty, .. } = self;
         let at = cloth.at();
         // Compare with the last *displayed* pose. There can be arbitrarily
@@ -499,7 +529,7 @@ impl Garment {
         sewn.iter_mut().zip(under.iter()).for_each(|(sewn, under)| *sewn = upright((limb, cloth), at, under));
         let (out, sewn) = (&*out, &*sewn);
         lain.resize(rides.len(), Lies { at: [0.0; 3], turn: [[0.0; 3]; 3] });
-        lain.par_iter_mut().zip(rides.par_iter()).with_min_len(1024).for_each(|(lies, one)| {
+        let map = |(lies, one): (&mut Lies, &Ride)| {
             // Sewn details can depend on distant folds in the same footprint.
             if one.under == 0 && one.of.iter().all(|&v| !dirty[v as usize]) {
                 return;
@@ -509,7 +539,12 @@ impl Garment {
             let turn =
                 std::array::from_fn(|a| std::array::from_fn(|b| (0..3).map(|c| now[c][a] * one.rest[c][b]).sum()));
             *lies = Lies { at: lifted((limb, weave, cloth), add(one.place(at, out, sewn), off), one), turn };
-        });
+        };
+        if parallel {
+            lain.par_iter_mut().zip(rides.par_iter()).with_min_len(1024).for_each(map);
+        } else {
+            lain.iter_mut().zip(rides.iter()).for_each(map);
+        }
         lain
     }
 
@@ -532,7 +567,7 @@ fn sparse_mapping_matches_a_fresh_projection_including_after_reset() {
         let mut fresh = g.clone();
         fresh.mapped.clear();
         fresh.lain.clear();
-        assert_eq!(g.lies(), fresh.lies());
+        assert_eq!(g.lies_serial(), fresh.lies());
         assert_eq!(g.lies(), fresh.lies());
     };
     check(&mut g);

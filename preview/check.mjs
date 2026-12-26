@@ -133,3 +133,31 @@ if (process.argv[3]) {
     else assert.ok(sim.split_count() > 0, "exercise physical fracture");
   }
 }
+
+// Local grip and damage retain the 60 Hz calibration while each half
+// step produces a pose. Check all shared sample times, including release.
+const reference = await load(process.argv[3] ?? process.argv[2] ?? "target/Tactile.html");
+function pose(s) {
+  const ptr=s.positions();
+  return Buffer.from(s.memory.buffer,ptr,s.rows()*s.around()*12);
+}
+for (const fine of [0,1]) for (const pressure of [.4,3.5]) {
+  const mid = Math.floor(sim.rows()/2)*sim.around();
+  for (const s of [reference,sim]) {
+    s.reset(fine,1);
+    assert.ok(s.breakable() && s.pinch_local(mid,pressure));
+  }
+  for (let frame=0; frame<135; frame++) {
+    if (frame===60) {reference.release();sim.release();}
+    if (frame<45) reference.drag(.002,0,0);
+    reference.step();
+    for(let i=0; i<2; i++) {
+      if(frame<45) sim.drag(.001,0,0);
+      sim.tick();
+      sim.positions();
+    }
+    assert.equal(sim.slip(),reference.slip());
+    assert.equal(sim.split_count(),reference.split_count());
+    assert.ok(pose(sim).equals(pose(reference)), `local motion mismatch at frame ${frame}`);
+  }
+}

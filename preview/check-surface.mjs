@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 
 const lab = {bundle: null};
+runInNewContext(readFileSync(new URL("mesh.js", import.meta.url), "utf8"), lab);
 runInNewContext(readFileSync(new URL("pair.js", import.meta.url), "utf8"), lab);
 
 function sheet(n) {
@@ -30,7 +31,11 @@ function mesh() {
       ranges.push(len);
     }
   }, {get: (obj, key) => obj[key] ?? (() => {})});
-  const cloth = lab.fittedRenderer(gl).put(rest,indices,uv);
+  const display = lab.fittedRenderer(gl).put(rest,indices,uv);
+  const cloth = lab.vertexStream(rest,indices,uv);
+  buffer.set(cloth.data);
+  const update = cloth.update;
+  cloth.update = p => {update(p);display.upload(cloth.data,cloth.ranges);};
   return {indices, buffer, ranges, cloth};
 }
 

@@ -14,3 +14,10 @@ crate-type = ["cdylib", "rlib"]
 tactile-fabric.workspace = true
 tactile-touch.workspace = true
 tactile-tear.workspace = true
+
+[features]
+compute-probe = ["tactile-fabric/compute-probe"]
+
+[[example]]
+name = "capture"
+required-features = ["compute-probe"]

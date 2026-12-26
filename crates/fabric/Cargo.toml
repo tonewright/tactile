@@ -16,3 +16,6 @@ rayon.workspace = true
 
 [dev-dependencies]
 tactile-touch.workspace = true
+
+[features]
+compute-probe = []

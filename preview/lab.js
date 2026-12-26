@@ -1,15 +1,13 @@
 async function start(){
-  const {instance:{exports:sim}}=await WebAssembly.instantiate(Uint8Array.from(atob(binary),c=>c.charCodeAt(0)));
+  const module=await WebAssembly.compile(Uint8Array.from(atob(binary),c=>c.charCodeAt(0)));
   const canvas=document.querySelector("canvas"),pin=document.querySelector(".pin");
+  // Query the static grid dimensions. Only the worker creates a garment.
+  const sim=new WebAssembly.Instance(module).exports;
   const n=sim.around(),rows=sim.rows(),draw=renderer(canvas,n,rows);
   const points=new Float32Array(n*rows*3);
-  let scale=1,heat=false,awake=false,held=false,last,previous=0,demo=null,pointer=null;
+  let scale=1,heat=false,held=false,last,demo=null,pointer=null;
   function show(){draw(points,heat,scale)}
-  function refresh(){
-    const at=sim.positions();
-    points.set(new Float32Array(sim.memory.buffer,at,points.length));
-    show();
-  }
+  const physics=motion(module,[null],tick,pose=>points.set(pose.points));
   function resize(){
     const dpr=Math.min(devicePixelRatio,2);
     canvas.width=canvas.clientWidth*dpr;canvas.height=canvas.clientHeight*dpr;
@@ -18,21 +16,20 @@ async function start(){
     show();
   }
   function reset(){
-    demo=null;held=false;pointer=null;pin.style.display="none";awake=false;
-    sim.reset(+$("fine").checked,+$("friction").value);
-    $("active").textContent="0";$("ms").textContent="—";$("state").textContent="Ready";
-    refresh();
+    demo=null;held=false;pointer=null;pin.style.display="none";
+    physics.reset(true);
+    $("active").textContent="0";$("ms").textContent="—";$("state").textContent="Fitting";
   }
   function marker(i){
     pin.style.display="block";pin.style.left=(canvas.clientWidth/2+points[3*i]*scale)+"px";
     pin.style.top=(canvas.clientHeight/2-(points[3*i+2]+.12)*scale)+"px";
   }
-  function grab(i){
-    if(!sim.grab(i,+$("force").value/10))return false;
-    last=i;held=awake=true;marker(i);$("state").textContent="Pinched";return true;
+  function grab(i,by=null){
+    physics.grab(0,i,+$("force").value/10,false,by);
+    last=i;held=true;marker(i);$("state").textContent="Pinched";return true;
   }
   function release(){
-    if(held){sim.release();awake=true;}
+    if(held)physics.release();
     held=false;pointer=null;pin.style.display="none";demo=null;
   }
   function pick(e){
@@ -58,8 +55,8 @@ async function start(){
     const dx=(e.clientX-pointer.x)/scale,dz=(pointer.y-e.clientY)/scale;
     // A front-facing pull also lifts off the support. A silhouette pull stays in the image plane.
     const facing=Math.max(0,points[last*3+1]/.05);
-    sim.drag(dx,Math.min(1,facing)*Math.abs(dx)*.45,dz);
-    pointer.x=e.clientX;pointer.y=e.clientY;awake=true;
+    physics.drag(dx,Math.min(1,facing)*Math.abs(dx)*.45,dz);
+    pointer.x=e.clientX;pointer.y=e.clientY;
   };
   canvas.onlostpointercapture=canvas.onpointerup=canvas.onpointercancel=e=>{
     if(pointer?.id===e.pointerId)release();
@@ -67,28 +64,19 @@ async function start(){
   window.onblur=release;
   function sample(edge){
     reset();
-    if(grab(edge?n/4:n*((rows-1)/2)+1))demo={edge,frame:0};
+    demo=grab(edge?n/4:n*((rows-1)/2)+1,edge?[0,0,-.000875]:[.000575,0,0]);
   }
   controls(sample,reset,reset,value=>{heat=value;show();});
-  function tick(time){
-    requestAnimationFrame(tick);
-    if(!awake&&!demo)return;
-    const elapsed=time-previous;
-    if(elapsed<1000/60-.6)return;
-    previous=elapsed>33?time:previous+1000/60;
-    if(demo){
-      const f=demo.frame++;
-      if(f<45)sim.drag(demo.edge?0:.00115,0,demo.edge?-.00175:0);
-      if(f===82)release();
+  function tick(){
+    const frame=physics.poll();
+    if(!frame)return;
+    if(frame.current&&!frame.held&&held){
+      held=false;pointer=demo=null;pin.style.display="none";
     }
-    const start=performance.now(),moving=sim.step(),duration=performance.now()-start;
-    refresh();
+    show();
     if(held)marker(last);
-    $("ms").textContent=duration.toFixed(2)+" ms";
-    $("active").textContent=moving.toLocaleString();
-    $("state").textContent=held?"Pinched":moving?"Settling":"At rest";
-    awake=moving>0;
+    $("state").textContent=held?"Pinched":!frame.ticks?"Ready":frame.active?"Settling":"At rest";
   }
-  resize();reset();new ResizeObserver(resize).observe(canvas);requestAnimationFrame(tick);
+  resize();reset();new ResizeObserver(resize).observe(canvas);
 }
 start().catch(e=>{$("state").textContent="Unavailable";$("tip").textContent=e.message;console.error(e)});

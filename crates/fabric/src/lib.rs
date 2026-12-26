@@ -21,6 +21,8 @@ mod pinch;
 mod solver;
 mod tube;
 mod weave;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod worker;
 
 pub use knit::{Knit, FISHNET, LACE, SHEER, STOCKING};
 pub use limb::{Limb, Ring};
@@ -29,3 +31,6 @@ pub use tube::{Garment, Grain, Lies, FOLDS};
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(feature = "compute-probe")]
+pub use solver::probe::System;

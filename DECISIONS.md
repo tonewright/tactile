@@ -34,6 +34,27 @@ points makes that decision constant time. Mixed spans still test each candidate.
 and solver sweeps are required on both paths. Sample `Garment::contacts()` on demand for profiling,
 since it scans the candidate list.
 
+## Keep simulation time independent of presentation
+
+The fixed path advances one physical substep at 120 Hz. The older 60 Hz live profile did two.
+For local grips, the damping age used by the two substeps, sleep counters and the end-of-pair
+damage sample have to agree even if the host requests two poses. Restart this phase on grab
+or release. In particular, do not reset an already awake point's sleep counter on the second
+half of a continuous drag. Keep the 60 Hz reference and check slip, split counts and positions
+at shared sample times. A new pointer trajectory can still differ between two samples.
+
+Browser and native hosts own scheduling. Bound pending output and retire positions together with
+split events. Under load a renderer can reuse a pose. Avoid an unbounded physics backlog or
+increasing the integration interval to catch up. The native adapter shares one thread and maps
+serially, leaving the global pool available to other work. The browser uses transferable buffers
+and works from a local file without shared memory or isolation headers.
+
+The optional compute probe groups points with no mutual dependencies, including bending and
+fold contacts. Its CPU reference uses the same order. Compare against both this reference and the
+production hand-first sweep. An accurate parallel kernel can still change cloth behavior through
+its ordering. Keep the production path on the CPU until trajectories, contact, failure and
+performance have been measured together with the host's rendering workload.
+
 ## Real fabric is a product goal
 
 1. **Calibrate on intact fabric.** Record pinch force, lift, profile, slip onset and recovery against measured
