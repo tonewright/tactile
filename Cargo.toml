@@ -10,9 +10,9 @@ rust-version = "1.95"
 repository = "https://github.com/tonewright/tactile"
 
 [workspace.dependencies]
-contour-math = { git = "https://github.com/tonewright/contour", rev = "f4bcca7985e745bc739736038b2a4dbb3ae67b23" }
-contour-sparse = { git = "https://github.com/tonewright/contour", rev = "f4bcca7985e745bc739736038b2a4dbb3ae67b23" }
-contour-falloff = { git = "https://github.com/tonewright/contour", rev = "f4bcca7985e745bc739736038b2a4dbb3ae67b23" }
+contour-math = { git = "https://github.com/tonewright/contour", rev = "0353da57362e71aff7cd73a5aafb32be8781b131" }
+contour-sparse = { git = "https://github.com/tonewright/contour", rev = "0353da57362e71aff7cd73a5aafb32be8781b131" }
+contour-falloff = { git = "https://github.com/tonewright/contour", rev = "0353da57362e71aff7cd73a5aafb32be8781b131" }
 tactile-tear = { path = "crates/tear" }
 union-find = { path = "crates/union-find" }
 tactile-cut = { path = "crates/cut" }
