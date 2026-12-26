@@ -5,17 +5,17 @@ version = 4
 [[package]]
 name = "contour-falloff"
 version = "0.1.0"
-source = "git+https://github.com/tonewright/contour?rev=5c1060851b41883cb73b89d4a93c82c1dde4cb13#5c1060851b41883cb73b89d4a93c82c1dde4cb13"
+source = "git+https://github.com/tonewright/contour?rev=b15a931d519853a456a323109938e773ac1b45f9#b15a931d519853a456a323109938e773ac1b45f9"
 
 [[package]]
 name = "contour-math"
 version = "0.1.0"
-source = "git+https://github.com/tonewright/contour?rev=5c1060851b41883cb73b89d4a93c82c1dde4cb13#5c1060851b41883cb73b89d4a93c82c1dde4cb13"
+source = "git+https://github.com/tonewright/contour?rev=b15a931d519853a456a323109938e773ac1b45f9#b15a931d519853a456a323109938e773ac1b45f9"
 
 [[package]]
 name = "contour-sparse"
 version = "0.1.0"
-source = "git+https://github.com/tonewright/contour?rev=5c1060851b41883cb73b89d4a93c82c1dde4cb13#5c1060851b41883cb73b89d4a93c82c1dde4cb13"
+source = "git+https://github.com/tonewright/contour?rev=b15a931d519853a456a323109938e773ac1b45f9#b15a931d519853a456a323109938e773ac1b45f9"
 
 [[package]]
 name = "crossbeam-deque"
