@@ -27,7 +27,7 @@ cargo run --release --locked -p tactile-lab --example budget -- local/left-welt.
 cargo run --release --locked -p tactile-lab --example budget -- local/left-welt.bin local/right-welt.bin
 ```
 
-### Native reference
+### Original single-thread reference
 
 i9-13900KF, release Rust, one worker with serial output mapping, fitted lace. One warm-up
 and two recorded 90-tick drags per case. Each garment receives the same action simultaneously.
@@ -49,8 +49,9 @@ times above the budget for the actual number of ticks in that batch.
 
 ### Browser worker
 
-One dedicated worker owns the Wasm instances, pinch state, fixed clock, fracture, mapping,
-area and normal calculation. Two reusable sets of transferable buffers bound outstanding
+The fitted lab assigns each garment to a dedicated worker. One clock sends the same
+fixed step count to both, then publishes them together. The second worker sleeps when
+its piece is inactive. Each owns its Wasm state, fracture, mapping and mesh calculation. Two reusable sets of transferable buffers bound outstanding
 poses. When both are outstanding the worker defers mapping and retains fracture events.
 Each draw consumes partial ranges in order. A newer full update can supersede an earlier
 upload. Reset increments a generation so stale positions and cuts cannot reach a new fit.
@@ -66,7 +67,7 @@ the old 60 Hz live path at all 1,050 shared frames across 4, 15 and 25 N, both g
 and split counts for equal half-frame inputs. Cuff roll and arbitrary mouse paths can
 sample different grip trajectories.
 
-The fitted lab on the same machine used release SIMD Wasm, Chrome 159, WebGL 2 on
+The earlier single-piece run on the same machine used release SIMD Wasm, Chrome 159, WebGL 2 on
 ANGLE D3D11, a 144 Hz display, 1250 × 940 CSS pixels and the first lace style.
 Run `node preview/profile.cjs target/Tactile-local.html 0 roll,hard` with the Node
 path below. One warm-up and two measured trials per case. Columns show median /
@@ -86,119 +87,34 @@ Refresh scheduling gave a frame interval near 14 ms at p95. These are warm measu
 under variable background load. Clock rate, presentation rate and input-to-display
 latency are distinct. A 120 Hz physics clock does not guarantee a fresh pose every refresh.
 
-## Experimental WebGPU solve
+## Paired CPU workers
 
-The [capture example](../crates/lab/examples/capture.rs) snapshots a held 120 Hz substep
-after ticks 24, 60 and 90 of a Fine roll and a local pull. The CPU predicts motion and
-prepares the skin planes, active set, grip, contact pairs and current mesh topology. A
-greedy coloring separates vertices that read one another through triangles, bending or
-fold contact. The [WGSL solver](solve.wgsl) performs ten nonlinear sweeps in place,
-dispatching one color at a time. Each invocation accumulates the three force components
-and symmetric Hessian for its point and solves the local 3×3 system. Positions stay on
-the device between sweeps.
+On the same Windows i9-13900KF, release Rust and two fitted Fine lace stockings,
+the paced benchmark ran with and without `--serial` in the same build. Both runs
+gave 20 total splits on the hard pulls and none on rolls. A repeated serial run
+can vary with system load. Catch-up makes these batch times different from isolated
+single ticks. The render thread never waits for the second job.
 
-Run with Chrome and the Playwright installation described in [the lab guide](README.md).
-Omit the input path to capture the generated sleeve. The six files in `target` are
-overwritten on each run. Keep fitted captures private.
+| Motion | Threads | Host median / p95 ms | Worker median / p95 ms | Late polls | Over budget / batches |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Hard pulls | 1 | 0.014 / 0.023 | 1.97 / 6.61 | 6 | 1 / 176 |
+| Hard pulls | 2 | 0.007 / 0.018 | 0.77 / 1.33 | 2 | 0 / 180 |
+| Cuff rolls | 1 | 0.008 / 0.022 | 7.27 / 15.64 | 59 | 8 / 125 |
+| Cuff rolls | 2 | 0.009 / 0.016 | 3.50 / 4.74 | 0 | 0 / 180 |
 
-```powershell
-cargo run --release --locked -p tactile-lab --features compute-probe --example capture -- local/left-welt.bin
-$env:NODE_PATH=(Resolve-Path target/browser/node_modules).Path
-node preview/gpu.cjs
-```
+The fitted lab comparison used Chrome 159 on the RTX 4090, release SIMD Wasm,
+1250 × 940, first lace style and `0 roll,hard --both --fine --load=52`. A separate
+WebGL context consumed 5.07 ms per competing frame at about 120 Hz. Both tests used
+one warm-up and two measured drags, ticks 3–90. The baseline was the CPU setting
+of e82cea5. The paired version measures the time through both completed meshes,
+including worker communication, before publishing.
 
-The harness requests a high-performance adapter. Each capture uses five warm-ups and 40
-recorded solves. GPU timestamps cover the compute pass only, excluding capture, graph
-construction, upload, buffer reset, validation reads, mapping and rendering. With no
-timestamp support the GPU columns are null. The harness also reports CPU encode time
-and RMS / maximum positional error on awake points. It rejects non-finite motion, no
-movement or more than 0.05 mm deviation from the same-order CPU reference.
+| Motion | Earlier ticks/s | Earlier draws/s | Paired ticks/s | Paired draws/s | Paired work median / p95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Hard pulls | 120 | 119–120 | 120 | 118–119 | 1.6 / 3.3 |
+| Cuff rolls | 117–119 | 92–104 | 120 | 118 | 5.7 / 8.1 |
 
-Chrome 159, NVIDIA RTX 4090, fitted lace, release Rust capture. Error columns are
-maximum distances in mm after a single substep.
-
-| Case | Active | Splits | Dispatches | GPU median / p95 ms | vs colored CPU | vs production CPU |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Roll 24 | 710 | 0 | 40 | 0.33 / 0.33 | 0.00012 | 0.065 |
-| Roll 60 | 1,332 | 0 | 110 | 1.44 / 1.70 | 0.00575 | 0.284 |
-| Roll 90 | 1,378 | 0 | 100 | 1.31 / 1.51 | 0.00012 | 0.771 |
-| Pull 24 | 121 | 0 | 40 | 0.26 / 0.33 | 0.00006 | 0.054 |
-| Pull 60 | 240 | 5 | 60 | 0.46 / 0.46 | 0.00006 | 0.069 |
-| Pull 90 | 588 | 10 | 60 | 0.66 / 0.72 | 0.00007 | 0.055 |
-
-The colored Rust reference uses identical groups and a fixed sweep count. The production
-solver sweeps outward from the hand, skips converged work and can stop early. The larger
-differences from production warrant trajectory tests before a backend change. The probe
-does not advance a full trajectory on the GPU, detect collisions, choose breaks, or update
-a game's render buffers. It exercises already split geometry. It is separate from the
-normal lab and is never enabled in the game by these commands.
-
-## Live WebGPU worker
-
-The [live driver](compute.js) feeds each solved pose back into the next 120 Hz tick.
-Rust/Wasm owns prediction, skin and fold contact detection, grip history, friction,
-sleep, damage, splitting and mesh mapping. WebGPU solves the nonlinear elasticity,
-bending, grip and contact equations for ten sweeps. One worker batches moving pieces
-of the same material by color. Consecutive final colors with at most 64 points apiece
-share a workgroup with a storage barrier between colors. Faces and bends stay resident
-between topology changes. Only awake points carry dynamic constraint rows.
-
-The worker makes one submission and one asynchronous position readback per active tick.
-If mapping would run into the next deadline, it can overlap that mapping with the next
-submission. Under pressure it can skip an intermediate publication. The last pose
-always flushes. This trades visible cadence and some input latency for physics time.
-A per-submission marker detects stale reads. Failed results finish on CPU at the same
-integration phase. Only the lab supplies a WebGPU driver. The native worker uses CPU.
-
-### Two Fine stockings under contention
-
-Windows, i9-13900KF, RTX 4090, Chrome 159.0.8154.113 headless, WebGL 2 via ANGLE
-D3D11, release SIMD Wasm, 1250 × 940, first fitted lace style. See the [commands](README.md#frame-measurements).
-One warm-up and two measured trials per case. The WebGPU 32-draw run was repeated, giving
-four trials for that row in each motion. Each trial measures the active drag in ticks
-3–90. Rates use worker completion times and displayed frames separately. Times are
-median / p95 in ms over collected poses. An extra offscreen WebGL 2 context submitted
-32 or 52 blended 1920 × 1080 fragment workloads per frame at 119–121 Hz. Its measured
-cost is the competing column. No other workload was controlled on this shared machine.
-
-| Motion | Solver | Competing ms | Worker solve ms | Physics Hz | Fresh draws/s | Skipped ticks per trial |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Roll | CPU | — | 4.5 / 7.5 | 115–118 | 98–102 | 0–2 |
-| Roll | WebGPU | — | 5.5 / 7.0 | 120 | 99–100 | 0 |
-| Roll | CPU | 3.12 | 4.2 / 6.9 | 119 | 101–106 | 0 |
-| Roll | WebGPU | 3.12 | 6.5–6.8 / 9.4–11.0 | 116–120 | 69–91 | 0–3 |
-| Roll | CPU | 5.08 | 4.3 / 9.3 | 107–119 | 83–98 | 0–9 |
-| Roll | WebGPU | 5.08 | 6.9 / 14.0 | 110–114 | 69–75 | 3–7 |
-| Hard pull | CPU | — | 1.0 / 1.9 | 120 | 119–120 | 0 |
-| Hard pull | WebGPU | — | 4.4 / 6.7 | 120 | 104–110 | 0 |
-| Hard pull | CPU | 3.12 | 1.0 / 1.9 | 119–120 | 119–120 | 0 |
-| Hard pull | WebGPU | 3.12 | 4.4–4.6 / 6.8–7.2 | 120 | 102–116 | 0 |
-| Hard pull | CPU | 5.08 | 1.2 / 2.3 | 120 | 118–119 | 0 |
-| Hard pull | WebGPU | 5.08 | 4.9 / 8.1 | 119–120 | 108–117 | 0 |
-
-The paired roll without synthetic load used 1.31 / 1.97 ms in the compute pass.
-Worker preparation cost 1.5 / 3.1 ms, submission preparation 0.3 / 0.4 ms and the
-interval from submission to mapped result 3.2 / 4.1 ms. The latter includes GPU work
-and can overlap visible mesh mapping (2.8 / 3.9 ms). With 5.08 ms of competition,
-the wait climbed to 4.9 / 10.9 ms. On hard pulls, rebuilding static rows on splits
-took the p95 upload to about 3 MiB. The solve includes preparation through commit,
-including overlapped mapping where applicable. Do not sum those overlapping costs.
-The render callback took 0.3–0.5 ms at median in the 5.08 ms WebGPU trials.
-
-The roll has no dependable 8.33 ms margin. Faster bursts can recover a late step, and
-different background CPU activity can change the ranking. Keep CPU as the default.
-These short two-piece trials do not cover sustained play, inter-garment collision,
-a native graphics queue, Overtone or the game's work. Prioritize a device-resident
-contact and pose path before adding more garments to a GPU budget.
-
-### Trajectory checks
-
-[check-compute.cjs](check-compute.cjs) compares one piece against the same piece
-in slot two, then slot one as its batch changes. Every tenth tick, including after
-release, the sampled mapped coordinates matched exactly here. Against production CPU,
-peak sampled RMS distances were 0.046 mm on the generated sleeve, 0.840 mm for the
-fitted hard pull and 2.608 mm on the fitted cuff roll. Both fitted hard pulls on
-the reference side reached ten splits. The first appeared at tick 30 on CPU and
-32 on WebGPU. Neither roll tore. The GPU hard pull and roll settled at ticks 193
-and 192 respectively after release at 165. Colored ordering and a fixed sweep count
-can change the path. Do not rely on exact CPU replay or identical fracture timing.
+These are short tests. A separate paired roll run without synthetic graphics load saw
+9.3 ms work at p95, 119 ticks/s and 112–118 draws/s. The two threads can overlap
+independent garments, but they still compete with other CPU work. Check the target
+game before raising quality defaults. These timings use the original gathered cuff motion.

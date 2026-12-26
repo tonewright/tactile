@@ -166,37 +166,3 @@ fn repeated_pulls_at_new_sites_keep_stable_ids_and_consistent_neighborhoods() {
     }
     assert!(previous.len() > 10);
 }
-
-#[cfg(feature = "compute")]
-#[test]
-fn rejected_compute_finishes_the_same_tick_and_keeps_cuts_and_pose_together() {
-    let mut reference = sample(Grain { round: 32, row: 0.009 });
-    assert!(reference.enable_fracture(Default::default()));
-    assert!(reference.pinch_local(MID, 35., 0.015));
-    let mut external = Compute::new(reference.clone());
-    let base = crate::Offsets { points: 90, vertices: 15, faces: 44, bends: 9, contacts: 2 };
-    for i in 0..90 {
-        let by = [0.001, 0., 0.];
-        reference.drag(by);
-        external.ready().unwrap().drag(by);
-        let b = external.prepare(0., base).unwrap();
-        assert_eq!(b.groups.iter().sum::<u32>() as usize, b.order.len());
-        let mut order = b.order.clone();
-        order.sort_unstable();
-        assert!(order.iter().copied().eq(base.vertices..base.vertices + order.len() as u32));
-        assert!(b.vertices.chunks_exact(8).all(|v| v[7][2] == base.points as f32));
-        assert!(external.ready().is_none());
-        assert!(external.prepare(0., base).is_none());
-        assert_eq!(external.lies_serial(), reference.lies_serial());
-        for v in external.output().unwrap() {
-            v[2] = f32::NAN;
-        }
-        assert!(!external.complete(i % 2 == 0));
-        assert!(!external.complete(true));
-        reference.tick(0.);
-        assert_eq!(external.splits(), reference.splits());
-        assert_eq!(external.ready().unwrap().slip(), reference.slip());
-        assert_eq!(external.lies_serial(), reference.lies_serial());
-    }
-    assert!(!reference.splits().is_empty());
-}

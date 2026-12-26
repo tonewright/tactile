@@ -15,8 +15,10 @@ fn percentiles(samples: &mut [Duration]) -> String {
     format!("{:.4}/{:.4}", at(50), at(95))
 }
 fn main() {
+    let serial = std::env::args_os().skip(1).any(|s| s == "--serial");
     let files: Vec<_> = std::env::args_os()
         .skip(1)
+        .filter(|s| s != "--serial")
         .map(|p| {
             std::fs::read(p)
                 .unwrap()
@@ -54,7 +56,7 @@ fn main() {
                 (nearest(0.087, top, 0.), nearest(0.085, top * 0.6 + low * 0.4, 0.00065), sign)
             });
         }
-        let mut worker = Worker::new(garments).unwrap();
+        let mut worker = if serial { Worker::serial(garments) } else { Worker::new(garments) }.unwrap();
         let mut input = Vec::with_capacity(2 * anchors.len());
         for roll in [false, true] {
             let mut work = vec![];

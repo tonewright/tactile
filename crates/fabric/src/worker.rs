@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 stringwright
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Optional native host adapter. One sleeping thread services all pieces.
+//! Optional native host adapter. At most two sleeping threads service the active set.
 //! Submit one tick per 120 Hz interval or two at 60 Hz. Keep displaying the
 //! previous pose if the worker has not finished. Drop off the render path
 //! before unloading the host, since shutdown joins the thread.
@@ -74,77 +74,180 @@ pub struct Worker {
     spare: Option<Packet>,
 }
 
+// A piece owns its history and never shares mutable solver state. Move
+// only its box and a recycled output buffer between the two threads.
+struct Piece {
+    garment: Garment,
+    travel: f32,
+    splits: Arc<[Split]>,
+    actions: Vec<Action>,
+}
+
+struct Job {
+    piece: usize,
+    slot: usize,
+    state: Box<Piece>,
+    pose: Pose,
+    changed: bool,
+}
+
+impl Job {
+    fn run(&mut self) {
+        let Piece { garment: g, travel, splits, actions } = &mut *self.state;
+        for action in actions.drain(..) {
+            match action {
+                Action::Travel(x) => {
+                    if x == *travel && g.moving() == 0 && g.slip().is_none() {
+                        continue;
+                    }
+                    *travel = x;
+                }
+                Action::Grab { vertex, newtons, reach, local } => {
+                    if local {
+                        g.pinch_local(vertex, newtons, reach);
+                    } else {
+                        g.pinch(vertex, newtons, reach);
+                    }
+                }
+                Action::Drag(delta) => g.drag(delta),
+                Action::Release => *travel = g.let_go().unwrap_or(*travel),
+                Action::Settle if g.moving() == 0 && g.slip().is_none() => continue,
+                Action::Settle => {}
+                Action::Repair => {
+                    g.again();
+                    *splits = Arc::default();
+                    *travel = 0.;
+                    self.changed = true;
+                    continue;
+                }
+            }
+            g.tick(*travel);
+            self.changed = true;
+        }
+        if !self.changed {
+            return;
+        }
+        self.pose.piece = self.piece;
+        self.pose.travel = *travel;
+        self.pose.moving = g.moving();
+        self.pose.slip = g.slip();
+        self.pose.vertices.clear();
+        self.pose.vertices.extend_from_slice(g.lies_serial());
+        // A split's banks are immutable until repair.
+        if splits.len() != g.splits().len() {
+            *splits = Arc::from(g.splits());
+        }
+        self.pose.splits = Arc::clone(splits);
+    }
+}
+
 impl Worker {
-    /// Transfer ownership of freshly fitted pieces at zero travel during host setup.
-    pub fn new(mut garments: Vec<Garment>) -> std::io::Result<Self> {
+    /// Transfer freshly fitted pieces at zero travel. Use one extra thread
+    /// only when the host has multiple cores and multiple pieces.
+    pub fn new(garments: Vec<Garment>) -> std::io::Result<Self> {
+        let parallel = garments.len() > 1 && thread::available_parallelism().is_ok_and(|n| n.get() > 1);
+        Self::start(garments, parallel)
+    }
+
+    /// Keep a strict single-thread budget even for simultaneous garments.
+    pub fn serial(garments: Vec<Garment>) -> std::io::Result<Self> {
+        Self::start(garments, false)
+    }
+
+    fn start(garments: Vec<Garment>, parallel: bool) -> std::io::Result<Self> {
         let pieces = garments.len();
         let (sender, requests) = sync_channel::<Packet>(1);
         let (results, receiver) = sync_channel(1);
+        let (dispatch, tasks) = sync_channel::<Vec<Job>>(1);
+        let (done, completed) = sync_channel(1);
+        let helper = if parallel {
+            Some(thread::Builder::new().name("Tactile pair".into()).spawn(move || {
+                while let Ok(mut jobs) = tasks.recv() {
+                    jobs.iter_mut().for_each(Job::run);
+                    if done.send(jobs).is_err() {
+                        break;
+                    }
+                }
+            })?)
+        } else {
+            None
+        };
         let thread = thread::Builder::new().name("Tactile".into()).spawn(move || {
-            let mut travel = vec![0.; pieces];
-            let mut splits = vec![Arc::<[Split]>::default(); pieces];
+            let mut states: Vec<_> = garments
+                .into_iter()
+                .map(|garment| {
+                    Some(Box::new(Piece {
+                        garment,
+                        travel: 0.,
+                        splits: Arc::default(),
+                        actions: Vec::with_capacity(2),
+                    }))
+                })
+                .collect();
+            let mut local = Vec::with_capacity(pieces);
+            let mut remote = Vec::with_capacity(pieces / 2);
             let mut changed = vec![false; pieces];
             while let Ok(mut batch) = requests.recv() {
                 let started = Instant::now();
-                changed.fill(false);
                 for &Input { piece, action } in &batch.input {
-                    let g = &mut garments[piece];
-                    let t = &mut travel[piece];
-                    match action {
-                        Action::Travel(x) => {
-                            if x == *t && g.moving() == 0 && g.slip().is_none() {
-                                continue;
-                            }
-                            *t = x;
-                        }
-                        Action::Grab { vertex, newtons, reach, local } => {
-                            if local {
-                                g.pinch_local(vertex, newtons, reach);
-                            } else {
-                                g.pinch(vertex, newtons, reach);
-                            }
-                        }
-                        Action::Drag(delta) => g.drag(delta),
-                        Action::Release => *t = g.let_go().unwrap_or(*t),
-                        Action::Settle if g.moving() == 0 && g.slip().is_none() => continue,
-                        Action::Settle => {}
-                        Action::Repair => {
-                            g.again();
-                            splits[piece] = Arc::default();
-                            *t = 0.;
-                            changed[piece] = true;
-                            continue;
-                        }
-                    }
-                    g.tick(*t);
-                    changed[piece] = true;
-                }
-                batch.count = 0;
-                for (piece, g) in garments.iter_mut().enumerate() {
-                    if !changed[piece] {
+                    let state = states[piece].as_mut().unwrap();
+                    if state.actions.is_empty()
+                        && matches!(action, Action::Settle)
+                        && state.garment.moving() == 0
+                        && state.garment.slip().is_none()
+                    {
                         continue;
                     }
-                    if batch.count == batch.poses.len() {
+                    state.actions.push(action);
+                }
+                let mut slots = 0;
+                for (piece, state) in states.iter_mut().enumerate() {
+                    if state.as_ref().unwrap().actions.is_empty() {
+                        continue;
+                    }
+                    if slots == batch.poses.len() {
                         batch.poses.push(Pose::default());
                     }
-                    let pose = &mut batch.poses[batch.count];
-                    batch.count += 1;
-                    pose.piece = piece;
-                    pose.travel = travel[piece];
-                    pose.moving = g.moving();
-                    pose.slip = g.slip();
-                    pose.vertices.clear();
-                    pose.vertices.extend_from_slice(g.lies_serial());
-                    // A split's banks are immutable until repair.
-                    if splits[piece].len() != g.splits().len() {
-                        splits[piece] = Arc::from(g.splits());
+                    let pose = std::mem::take(&mut batch.poses[slots]);
+                    let job = Job { piece, slot: slots, state: state.take().unwrap(), pose, changed: false };
+                    if parallel && slots % 2 == 1 {
+                        remote.push(job);
+                    } else {
+                        local.push(job);
                     }
-                    pose.splits = Arc::clone(&splits[piece]);
+                    slots += 1;
+                }
+                if remote.is_empty() {
+                    local.iter_mut().for_each(Job::run);
+                } else {
+                    if dispatch.send(remote).is_err() {
+                        break;
+                    }
+                    local.iter_mut().for_each(Job::run);
+                    let Ok(jobs) = completed.recv() else { break };
+                    remote = jobs;
+                }
+                // Restore input ownership and publish in stable piece order.
+                for job in local.drain(..).chain(remote.drain(..)) {
+                    states[job.piece] = Some(job.state);
+                    changed[job.slot] = job.changed;
+                    batch.poses[job.slot] = job.pose;
+                }
+                batch.count = 0;
+                for (slot, &publish) in changed[..slots].iter().enumerate() {
+                    if publish {
+                        batch.poses.swap(batch.count, slot);
+                        batch.count += 1;
+                    }
                 }
                 batch.elapsed = started.elapsed();
                 if results.send(batch).is_err() {
                     break;
                 }
+            }
+            drop(dispatch);
+            if let Some(helper) = helper {
+                let _ = helper.join();
             }
         })?;
         let packet = || Packet { input: Vec::with_capacity(2 * pieces), ..Packet::default() };
@@ -217,6 +320,72 @@ mod tests {
         tests::{garment, tube, AROUND},
         Fracture,
     };
+
+    #[test]
+    fn parallel_batches_match_serial_through_grab_split_release_and_repair() {
+        let (points, faces) = tube(AROUND);
+        let mut g = garment(&points, &faces).unwrap();
+        assert!(g.enable_fracture(Fracture::default()));
+        let mut serial = Worker::serial(vec![g.clone(); 3]).unwrap();
+        let mut parallel = Worker::start(vec![g; 3], true).unwrap();
+        let mut broke = false;
+        fn collect(worker: &mut Worker) -> &[Pose] {
+            let start = Instant::now();
+            while worker.poll().unwrap().is_none() {
+                assert!(start.elapsed().as_secs() < 15);
+                thread::yield_now();
+            }
+            &worker.current.poses[..worker.current.count]
+        }
+        for tick in 0..110 {
+            let mut input = vec![];
+            // Deliberately submit out of order. Change the active subset
+            // so that a garment can move between threads across ticks.
+            for piece in [2, 0, 1] {
+                if piece == 0 && tick % 3 == 1 && tick < 45 {
+                    continue;
+                }
+                let action = match tick {
+                    0 => Action::Grab {
+                        vertex: 8 * AROUND as usize + piece,
+                        newtons: 35.,
+                        reach: 0.015,
+                        local: piece != 0,
+                    },
+                    1..=45 => Action::Drag([0.001, 0., 0.]),
+                    46 => Action::Release,
+                    108 => Action::Repair,
+                    _ => Action::Settle,
+                };
+                input.push(Input { piece, action });
+                if matches!(action, Action::Drag(_)) {
+                    input.push(Input { piece, action });
+                }
+            }
+            serial.submit(&input).unwrap();
+            parallel.submit(&input).unwrap();
+            let a = collect(&mut serial);
+            let b = collect(&mut parallel);
+            assert_eq!(a.len(), b.len());
+            assert!(b.windows(2).all(|p| p[0].piece < p[1].piece));
+            if tick == 0 || tick == 108 {
+                assert_eq!(b.len(), 3);
+            }
+            if tick == 109 {
+                assert!(b.is_empty());
+            }
+            for (a, b) in a.iter().zip(b) {
+                assert_eq!(a.piece, b.piece);
+                assert_eq!(a.moving, b.moving);
+                assert_eq!(a.travel, b.travel);
+                assert_eq!(a.slip, b.slip);
+                assert_eq!(a.splits, b.splits);
+                assert_eq!(a.vertices, b.vertices);
+                broke |= !b.splits.is_empty();
+            }
+        }
+        assert!(broke);
+    }
 
     #[test]
     fn bounded_publication_matches_direct_ticks_through_split_and_repair() {

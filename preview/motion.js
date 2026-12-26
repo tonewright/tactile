@@ -1,57 +1,74 @@
-// The worker owns both garments. Nothing in this function reads the DOM or WebGL.
+// The clock worker owns one piece. A fitted pair has one additional
+// worker, driven by the same batches, with no timer of its own.
 function motionWorker(){
   const period=1000/120;
-  let pieces=[],epoch=0,held=null,timer=null,next=0,ticks=0,skipped=0,paused=false;
-  let lastSolve=0,dirty=false,serial=0;
-  // Two reusable publications bound work in flight. If the host stalls,
-  // keep stepping and defer mapping. Splits accumulate in the garment.
-  const free=[0,1],pools=[[],[]];
-
-  let gpu=null,shader,busy=false,late=false,stats=null;
-  const inbox=[];
-  self.onunhandledrejection=e=>{throw e.reason;};
-  // Queue input and refits until readback has committed.
-  function drain(){
-    busy=false;
-    while(inbox.length&&!busy)handle(inbox.shift());
-    if(late&&!busy){late=false;run();}
-  }
-  function backend(error){
-    if(error){gpu?.close();gpu=null;}
-    postMessage({backend:gpu?"WebGPU":"CPU",reason:error?.message,adapter:gpu?.adapter});
-  }
+  let piece,port,running=false,epoch=0,serial=0,primary=0,timer=null,next=0,ticks=0,skipped=0,paused=false;
+  let lastSolve=0,completed=0,dirty=false,waiting=null,late=false,remoteActive=false,remoteDirty=false;
+  const free=[0,1],pools=[[],[]],inbox=[],commands=[];
   function make(module,input,index){
     const sim=new WebAssembly.Instance(module).exports;
-    let mesh=null;
+    let mesh=null,held=null,moving=0,changed=false,first=false;
     if(input){
       const {bytes}=input,ptr=sim.reserve(bytes.length/4);
       if(!ptr)throw Error("Specimen exceeds the lab limit");
       new Uint8Array(sim.memory.buffer,ptr,bytes.length).set(bytes);
       mesh=fittedStream(sim,input.mesh);
     }
-    return {sim,mesh,index};
-  }
-  let deferred=null,lastMap=0,lastSent=0;
-  function snapshot(){
-    return {epoch,serial,completed:performance.now(),held:!!held,slip:held?.part.sim.slip()??0,stats,solve:lastSolve,ticks,skipped};
-  }
-  function publish(){
-    if(!dirty||!free.length)return;
-    const start=performance.now(),id=free.pop(),pool=pools[id],poses=[],transfer=[];
-    let active=0;
-    for(const [index,p] of pieces.entries()){
-      active+=p.moving;
-      if(!p.changed)continue;
-      const {sim,mesh}=p;
-      const count=mesh?mesh.points.length:3*sim.rows()*sim.around();
-      const slot=pool[index]??={points:new Float32Array(count)};
-      const {points}=slot;
+    function release(){
+      if(!held)return;
+      sim.release();moving=1;held=null;
+    }
+    function control(m){
+      if(m.reset){
+        held=null;
+        if(!m.refit)sim.again();
+        else if(mesh){
+          if(!sim.dress(m.fine,m.grip,m.profile))throw Error("Unable to fit stocking");
+          if(m.rip&&!sim.breakable())throw Error("Unable to enable knit fracture");
+        }else sim.reset(m.fine,m.grip);
+        mesh?.repair();
+        if(mesh)mesh.stream.topology(null);
+        moving=0;changed=true;
+      }else if(m.grab){
+        release();
+        const hit=m.index===index?m:m.mate;
+        if(hit?.index!==index)return;
+        if(!(m.local?sim.pinch_local:sim.grab)(hit.vertex,m.force))return;
+        first=true;
+        held={by:hit.by,frame:0};
+      }else if(m.drag&&held){
+        sim.drag(...m.drag);held.dragged=true;
+      }else if(m.release&&held){
+        if(held.dragged)held.ending=true;
+        else release();
+      }
+    }
+    function advance(n,actions,slot){
+      for(const m of actions)control(m);
+      let solve=0;
+      for(let i=0;i<n&&(moving||held);i++){
+        if(held?.by){
+          const f=held.frame++;
+          if(f<90)sim.drag(...held.by.map((x,j)=>j===1&&f>=24?0:x));
+          if(f===164)release();
+        }
+        const start=performance.now();
+        moving=sim.tick();
+        solve=performance.now()-start;
+        changed=true;
+        if(held?.ending)release();
+        if(held)held.dragged=false;
+      }
+      const result={moving,held:!!held,slip:held?sim.slip():0,solve,map:0,changed};
+      if(!changed||!slot)return result;
+      const start=performance.now(),count=mesh?mesh.points.length:3*sim.rows()*sim.around();
+      const points=slot.points??=new Float32Array(count);
       const pose={index,points};
       if(mesh){
         pose.fracture=mesh.fracture();
         if(pose.fracture){
-          pose.fracture.first=p.first;
-          p.first=false;
+          pose.fracture.first=first;
+          first=false;
         }
         mesh.update();
         points.set(mesh.points);
@@ -62,180 +79,151 @@ function motionWorker(){
           vertices.set(data.subarray(from,from+ranges[i+1]),from);
         }
         pose.vertices=vertices;pose.ranges=ranges;
-        transfer.push(vertices.buffer);
       }else{
         const at=sim.positions();
         points.set(new Float32Array(sim.memory.buffer,at,count));
       }
-      poses.push(pose);transfer.push(points.buffer);
-      p.changed=false;
+      result.map=performance.now()-start;
+      changed=result.changed=false;
+      result.pose=pose;
+      return result;
     }
-    // Only the buffers used in this packet change hands.
+    return advance;
+  }
+
+  function buffers(slot){
+    if(!slot?.points)return [];
+    return slot.vertices?[slot.points.buffer,slot.vertices.buffer]:[slot.points.buffer];
+  }
+  function batch(n){
+    // If both publications are with the renderer, keep stepping and
+    // accumulate splits. The next free slot receives the complete pose.
+    const id=free.pop(),pool=pools[id];
+    const work={n,id,start:performance.now()};
+    const needsOther=port&&(remoteActive||remoteDirty||
+      commands.some(m=>m.reset||(m.grab&&(m.index===1||m.mate))));
+    if(needsOther){
+      const slot=pool?(pool[1]??={}):null;
+      port.postMessage({n,actions:commands,slot},buffers(slot));
+      waiting=work;
+    }
+    work.local=piece(n,commands,pool?(pool[0]??={}):null);
+    commands.length=0;
+    if(!waiting)finish(work);
+  }
+  function finish({n,id,local,start},remote){
+    const active=local.moving+(remote?.moving??0);
+    const held=local.held||!!remote?.held;
+    remoteActive=!!(remote?.moving||remote?.held);
+    remoteDirty=!!remote?.changed;
+    running=!!(held||active);
+    if(!running)stop();
+    if(n){
+      ticks+=n;
+      lastSolve=Math.max(local.solve,remote?.solve??0);
+      completed=performance.now();
+    }
+    dirty=id===undefined;
+    if(dirty)return;
+    const poses=[local.pose,remote?.pose].filter(Boolean);
     const reuse=poses.map(({index,points,vertices})=>({index,points,vertices}));
     const stamp=performance.timeOrigin+performance.now();
-    lastMap=performance.now()-start;
-    postMessage({id,poses,reuse,...(deferred??snapshot()),active,map:lastMap,stamp},transfer);
-    deferred=null;lastSent=ticks;
-    dirty=false;
-  }
-  function release(){
-    if(!held)return;
-    if(held.mate){
-      held.mate.part.sim.release();
-      held.mate.part.moving=1;
-    }
-    held.part.sim.release();
-    held.part.moving=1;
-    held=null;
-  }
-  function step(){
-    if(held?.demo){
-      const d=held.demo,f=d.frame++;
-      if(f<90)held.part.sim.drag(...d.by.map((x,i)=>i===1&&f>=24?0:x));
-      if(f<90&&held.mate)held.mate.part.sim.drag(...held.mate.by.map((x,i)=>i===1&&f>=24?0:x));
-      if(f===164)release();
-    }
-    const start=performance.now();
-    const active=pieces.filter(p=>p.moving||p===held?.part||p===held?.mate?.part);
-    stats=null;
-    if(gpu)return gpu.solve(active,()=>{if(deferred)publish();}).then(result=>{stats=result;},backend).then(()=>{
-      deferred=null;
-      for(const p of active)p.changed=true;
-      finish(start);
-    });
-    for(const p of active){
-      p.moving=p.sim.tick();
-      p.changed=true;
-    }
-    finish(start);
-  }
-  function finish(start){
-    if(held?.ending)release();
-    if(held)held.dragged=false;
-    ticks++;dirty=true;lastSolve=performance.now()-start;
+    const slip=(primary?remote:local)?.slip??0;
+    postMessage({id,poses,reuse,epoch,serial,active,held,slip,solve:lastSolve,
+      map:Math.max(local.map,remote?.map??0),work:performance.now()-start,ticks,skipped,stamp,completed},
+      reuse.flatMap(buffers));
   }
   function wake(){
-    if(paused||late||timer!==null)return;
+    if(paused||timer!==null||late)return;
     next=performance.now()+period;
     timer=setTimeout(run,period);
   }
   function run(){
     timer=null;
-    if(busy){late=true;return;}
+    if(waiting){late=true;return;}
     const now=performance.now();
-    // Bound recovery after a stall. Never feed an oversized dt to the material.
     const due=1+Math.max(0,Math.floor((now-next)/period));
     const n=Math.min(2,due);
     skipped+=due-n;
     next+=due*period;
-    // Arm before the solve so the browser's nested timer floor does
-    // not add a mandatory sleep after a long solve.
     timer=setTimeout(run,Math.max(0,next-now));
-    if(gpu){
-      busy=true;
-      step().then(()=>n===2?step():null).then(()=>{present();drain();});
-    }else{
-      for(let i=0;i<n;i++)step();
-      present();
-    }
-  }
-  function present(){
-    if(!held&&!pieces.some(p=>p.moving))stop();
-    // Publish immediately when there is time. Otherwise overlap with
-    // the following submission. A final settled pose is always flushed.
-    const now=performance.now();
-    // Under sustained pressure allow one missed publication before
-    // mapping again. Topology changes accumulate until the next packet.
-    if(gpu&&(late||timer!==null)&&now>=next+2&&ticks-lastSent<2)return;
-    if(gpu&&free.length&&(late||timer!==null)&&now+lastMap>=next)deferred=snapshot();
-    else publish();
+    batch(n);
   }
   function stop(){
-    late=false;clearTimeout(timer);
-    timer=null;
+    late=false;clearTimeout(timer);timer=null;
   }
-  self.onmessage=({data})=>{
-    if(!busy)return handle(data);
-    const previous=inbox.at(-1);
-    if(data.drag&&previous?.drag){
-      for(let i=0;i<3;i++)previous.drag[i]+=data.drag[i];
-    }else inbox.push(data);
-  };
+  function enqueue(queue,m){
+    const last=queue.at(-1);
+    if(m.drag&&last?.drag){
+      for(let i=0;i<3;i++)last.drag[i]+=m.drag[i];
+    }else queue.push(m);
+  }
   function handle(m){
     if(m.init){
-      shader=m.shader;
-      pieces=m.inputs.map((input,i)=>make(m.init,input,i));
+      piece=make(m.init,m.inputs[0],m.helper?1:0);
+      port=m.port;
+      if(m.helper){
+        port.onmessage=({data:{n,actions,slot}})=>{
+          const result=piece(n,actions,slot);
+          // Keep the transferred slot when this piece has no new pose.
+          if(slot&&!result.pose)result.unused=slot;
+          port.postMessage(result,buffers(slot));
+        };
+      }else if(port){
+        port.onmessage=({data})=>{
+          const work=waiting;
+          waiting=null;
+          if(data.unused)pools[work.id][1]=data.unused;
+          finish(work,data);
+          while(inbox.length&&!waiting)handle(inbox.shift());
+          if(late&&!waiting){late=false;run();}
+        };
+      }
     }else if(m.recycle){
       for(const slot of m.recycle)pools[m.id][slot.index]=slot;
       free.push(m.id);
-      if(!deferred&&(!gpu||(!late&&timer===null)))publish();
+      if(dirty&&!commands.length)batch(0);
     }else if(m.reset){
-      stop();held=deferred=null;epoch=m.epoch;lastSent=lastMap=0;
-      ticks=skipped=lastSolve=0;stats=null;
-      gpu?.invalidate();
-      if(gpu&&!m.gpu){gpu.close();gpu=null;backend();}
-      for(const p of pieces){
-        const {sim,mesh}=p;
-        if(!m.refit)sim.again();
-        else if(mesh){
-          if(!sim.dress(m.fine,m.grip,m.profile))throw Error("Unable to fit stocking");
-          if(m.rip&&!sim.breakable())throw Error("Unable to enable knit fracture");
-        }else sim.reset(m.fine,m.grip);
-        mesh?.repair();
-        if(mesh)mesh.stream.topology(null);
-        p.moving=0;p.changed=true;
-      }
-      dirty=true;
-      if(m.gpu&&!gpu){
-        busy=true;
-        createCompute(shader).then(result=>{gpu=result;backend();},backend).then(()=>{publish();drain();});
-      }else publish();
-    }else if(m.grab){
-      release();
-      const part=pieces[m.index],sim=part.sim;
-      serial=m.serial;
-      if(!(m.local?sim.pinch_local:sim.grab)(m.vertex,m.force)){
-        dirty=true;publish();
-        if(pieces.some(p=>p.moving))wake();
-        return;
-      }
-      part.first=true;
-      held={part,demo:m.by?{by:m.by,frame:0}:null};
-      if(m.mate){
-        const mate=pieces[m.mate.index];
-        if((m.local?mate.sim.pinch_local:mate.sim.grab)(m.mate.vertex,m.force)){
-          mate.first=true;
-          held.mate={part:mate,by:m.mate.by};
-        }
-      }
-      wake();
-    }else if(m.drag&&held){
-      held.part.sim.drag(...m.drag);held.dragged=true;
-    }else if(m.release&&held){
-      // A quick drag and pointer-up can arrive between adjacent ticks.
-      if(held.dragged)held.ending=true;
-      else release();
-      wake();
+      stop();epoch=m.epoch;
+      ticks=skipped=lastSolve=completed=0;
+      commands.length=0;commands.push(m);
+      batch(0);
     }else if(m.hidden!==undefined){
       paused=m.hidden;
-      if(paused){stop();publish();}
-      else if(held||pieces.some(p=>p.moving))wake();
+      if(paused)stop();
+      else if(commands.length||remoteActive||running)wake();
+    }else{
+      if(m.grab){primary=m.index;serial=m.serial;}
+      enqueue(commands,m);
+      wake();
     }
+  }
+  // Only one batch can be in flight. A reset is ordered after its
+  // response, and pointer motion coalesces between grip transitions.
+  self.onmessage=({data})=>{
+    if(!waiting)return handle(data);
+    enqueue(inbox,data);
   };
 }
 
 function motion(module,inputs,tick,receive){
   const source=typeof fittedStream==="function"?[faceIndex,vertexStream,fittedStream].join("\n"):"";
-  const url=URL.createObjectURL(new Blob([createCompute.toString(),"\n",source,"\n(",motionWorker.toString(),")()"],{type:"text/javascript"}));
-  let worker;
-  try{worker=new Worker(url,{name:"Tactile 120 Hz"});}
-  finally{URL.revokeObjectURL(url);}
-  worker.onerror=e=>{
-    $("state").textContent="Unavailable";
-    $("tip").textContent=e.message;
-    worker.terminate();
-  };
-  worker.postMessage({init:module,inputs,shader:computeSource});
+  const url=URL.createObjectURL(new Blob([source,"\n(",motionWorker.toString(),")()"],{type:"text/javascript"}));
+  const workers=[];
+  try{
+    for(let i=0;i<inputs.length;i++)workers.push(new Worker(url,{name:"Tactile 120 Hz "+i}));
+  }finally{URL.revokeObjectURL(url);}
+  const worker=workers[0];
+  const ports=workers.length===2?new MessageChannel():null;
+  workers.forEach((lane,i)=>{
+    lane.onerror=e=>{
+      $("state").textContent="Unavailable";
+      $("tip").textContent=e.message;
+      for(const w of workers)w.terminate();
+    };
+    const port=i?ports.port2:ports?.port1;
+    lane.postMessage({init:module,inputs:[inputs[i]],helper:i===1,port},port?[port]:[]);
+  });
   let epoch=0,serial=0,baseline=null;
   const queue=[];
   const send=m=>worker.postMessage(m);
@@ -244,17 +232,11 @@ function motion(module,inputs,tick,receive){
   function request(){
     if(!scheduled){scheduled=true;requestAnimationFrame(tick);}
   }
-  worker.onmessage=({data})=>{
-    if(data.backend){
-      $("backend").textContent=data.reason?"CPU fallback":data.backend;
-      $("backend").title=data.reason||data.adapter||"";
-      if(data.reason)$("compute").checked=false;
-    }else{queue.push(data);request();}
-  };
+  worker.onmessage=({data})=>{queue.push(data);request();};
   return {
     request,
     reset(refit,profile=0,rip=false){
-      send({reset:true,gpu:$("compute").checked,refit:!epoch||!!refit,epoch:++epoch,profile,rip,fine:+$("fine").checked,grip:+$("friction").value});
+      send({reset:true,refit:!epoch||!!refit,epoch:++epoch,profile,rip,fine:+$("fine").checked,grip:+$("friction").value});
     },
     grab(index,vertex,force,local,by,mate){
       send({grab:true,serial:++serial,index,vertex,force,local,by,mate});
@@ -285,7 +267,7 @@ function motion(module,inputs,tick,receive){
       }
       queue.length=0;
       if(!latest)return null;
-      const {ticks,skipped,solve,map,stamp,active,completed}=latest;
+      const {ticks,skipped,solve,map,work,stamp,active,completed}=latest;
       if(!ticks||!baseline||baseline.epoch!==epoch||completed-baseline.completed>1000){
         baseline=ticks?{epoch,ticks,completed}:null;
         $("rate").textContent="Tick time";
@@ -297,7 +279,7 @@ function motion(module,inputs,tick,receive){
       }
       $("ms").textContent=ticks?solve.toFixed(2)+" ms":"—";
       $("active").textContent=active.toLocaleString();
-      if(window.tactileSample)window.tactileSample({epoch,ticks,skipped,completed,solve,map,...latest.stats,age:performance.timeOrigin+performance.now()-stamp});
+      if(window.tactileSample)window.tactileSample({epoch,ticks,skipped,completed,solve,map,work,age:performance.timeOrigin+performance.now()-stamp});
       latest.current=latest.serial===serial;
       return latest;
     }

@@ -74,23 +74,19 @@ across the ticks it covers. Repeating the entire displacement doubles the pull s
 The configurable `step` interface above remains available. Keep one timing convention per hold.
 
 On native targets, [worker::Worker](crates/fabric/src/worker.rs) takes freshly fitted garments and
-runs all of them on one thread. Use one worker for the set. The host owns the clock and should
+processes independent garments on at most two threads. Use one worker for the set. For a strict
+one-thread budget choose `Worker::serial`. The host owns the clock and should
 retain the most recent display buffers per piece. Poll once per frame. Submit up to two ticks per
 piece when capacity is available. If busy, keep the last pose, retain button transitions and combine
 pending drag. Omit idle pieces. A completed pose includes its matching topology. Release and repair
 are explicit actions. Drop the worker off the render path before unloading the host. A host that
 already schedules jobs can call `tick` and `lies_serial` on its own worker without starting another.
 
-See [the paced native example](crates/lab/examples/budget.rs) and [the measurements and GPU experiment](preview/PERFORMANCE.md).
+See [the paced native example](crates/lab/examples/budget.rs) and [the frame budget measurements](preview/PERFORMANCE.md).
 A 120 Hz game has 8.33 ms for all work. Check render-thread cost, worker occupancy and GPU contention
 independently in the target game. Light is the default for fitted pairs.
 
-**GPU solver** opts into a live WebGPU experiment in the lab. Choose **Both legs** to exercise
-two fitted pieces with the same motion. The worker batches the elastic, contact and grip sweeps
-and commits the result before detecting the next set of contacts. The default CPU worker still
-has the better overall margin in the [paired Fine tests](preview/PERFORMANCE.md#live-webgpu-worker).
-The native library exposes the external sweep interface through its optional `compute` feature.
-The WebGPU driver lives in the lab.
+Choose **Both legs** to exercise two fitted pieces with the same motion and see their combined cost.
 
 ## Pull until the knit breaks
 

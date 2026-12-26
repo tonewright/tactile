@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
 use std::cell::RefCell;
-use tactile_fabric::{Compute, Offsets, LIVE};
+use tactile_fabric::LIVE;
 use tactile_touch::{PINCH, PINCH_REACH};
 
 struct Scene {
-    body: Compute,
-    layout: [u32; 15],
+    garment: Garment,
     points: Vec<[f32; 3]>,
     travel: f32,
 }
@@ -21,12 +20,7 @@ fn scene<T>(f: impl FnOnce(&mut Scene) -> T) -> T {
 
 #[no_mangle]
 pub extern "C" fn reset(fine: bool, grip: f32) {
-    SCENE.set(Some(Scene {
-        body: Compute::new(sleeve(fine, grip)),
-        layout: [0; 15],
-        points: Vec::with_capacity(N * ROWS),
-        travel: 0.,
-    }));
+    SCENE.set(Some(Scene { garment: sleeve(fine, grip), points: Vec::with_capacity(N * ROWS), travel: 0. }));
 }
 #[no_mangle]
 pub extern "C" fn around() -> usize {
@@ -38,20 +32,20 @@ pub extern "C" fn rows() -> usize {
 }
 #[no_mangle]
 pub extern "C" fn grab(i: usize, pressure: f32) -> bool {
-    scene(|s| s.body.ready().unwrap().pinch(i, pressure * PINCH, PINCH_REACH))
+    scene(|s| s.garment.pinch(i, pressure * PINCH, PINCH_REACH))
 }
 #[no_mangle]
 pub extern "C" fn pinch_local(i: usize, pressure: f32) -> bool {
-    scene(|s| s.body.ready().unwrap().pinch_local(i, pressure * PINCH, PINCH_REACH))
+    scene(|s| s.garment.pinch_local(i, pressure * PINCH, PINCH_REACH))
 }
 #[no_mangle]
 pub extern "C" fn drag(dx: f32, dy: f32, dz: f32) {
-    scene(|s| s.body.ready().unwrap().drag([dx, dy, dz]));
+    scene(|s| s.garment.drag([dx, dy, dz]));
 }
 #[no_mangle]
 pub extern "C" fn release() -> f32 {
     scene(|s| {
-        if let Some(t) = s.body.ready().unwrap().let_go() {
+        if let Some(t) = s.garment.let_go() {
             s.travel = t;
         }
         s.travel
@@ -59,21 +53,21 @@ pub extern "C" fn release() -> f32 {
 }
 #[no_mangle]
 pub extern "C" fn contacts() -> usize {
-    scene(|s| s.body.ready().unwrap().contacts())
+    scene(|s| s.garment.contacts())
 }
 
 #[no_mangle]
 pub extern "C" fn step() -> usize {
     scene(|s| {
-        s.body.ready().unwrap().step(s.travel, 1. / 60., LIVE);
-        s.body.ready().unwrap().moving()
+        s.garment.step(s.travel, 1. / 60., LIVE);
+        s.garment.moving()
     })
 }
 #[no_mangle]
 pub extern "C" fn tick() -> usize {
     scene(|s| {
-        s.body.ready().unwrap().tick(s.travel);
-        s.body.ready().unwrap().moving()
+        s.garment.tick(s.travel);
+        s.garment.moving()
     })
 }
 
@@ -81,50 +75,8 @@ pub extern "C" fn tick() -> usize {
 pub extern "C" fn positions() -> *const [f32; 3] {
     scene(|s| {
         s.points.clear();
-        s.points.extend(s.body.lies_serial().iter().map(|p| p.at));
+        s.points.extend(s.garment.lies_serial().iter().map(|p| p.at));
         s.points.as_ptr()
-    })
-}
-
-// Flat metadata for a single call from the worker. Pointers stay valid
-// until the next mutation of this Wasm instance.
-#[no_mangle]
-pub extern "C" fn prepare_compute(points: u32, vertices: u32, faces: u32, bends: u32, contacts: u32) -> *const u32 {
-    scene(|s| {
-        let Some(b) = s.body.prepare(s.travel, Offsets { points, vertices, faces, bends, contacts }) else {
-            return std::ptr::null();
-        };
-        s.layout = [
-            b.positions.as_ptr() as u32,
-            b.positions.len() as u32,
-            b.vertices.as_ptr() as u32,
-            b.vertices.len() as u32 / 8,
-            b.faces.as_ptr() as u32,
-            b.faces.len() as u32 / 3,
-            b.bends.as_ptr() as u32,
-            b.bends.len() as u32,
-            b.contacts.as_ptr() as u32,
-            b.contacts.len() as u32 / 5,
-            b.order.as_ptr() as u32,
-            b.groups.as_ptr() as u32,
-            b.groups.len() as u32,
-            b.material.as_ptr() as u32,
-            s.body.output().unwrap().as_mut_ptr() as u32,
-        ];
-        s.layout.as_ptr()
-    })
-}
-
-#[no_mangle]
-pub extern "C" fn complete_compute(accept: bool) -> i32 {
-    scene(|s| {
-        let valid = s.body.complete(accept);
-        let moving = s.body.ready().unwrap().moving() as i32;
-        if valid {
-            moving
-        } else {
-            -1 - moving
-        }
     })
 }
 
@@ -152,14 +104,14 @@ pub extern "C" fn fit(fine: bool, grip: f32) -> bool {
 #[no_mangle]
 pub extern "C" fn again() {
     scene(|s| {
-        s.body.ready().unwrap().again();
+        s.garment.again();
         s.travel = 0.;
     })
 }
 
 #[no_mangle]
 pub extern "C" fn slip() -> f32 {
-    scene(|s| s.body.ready().unwrap().slip().unwrap_or(0.))
+    scene(|s| s.garment.slip().unwrap_or(0.))
 }
 
 #[no_mangle]
@@ -171,40 +123,40 @@ pub extern "C" fn dress(fine: bool, grip: f32, material: u32) -> bool {
     let Some(garment) = INPUT.with_borrow(|w| specimen::with_knit(w, fine, grip, knit)) else {
         return false;
     };
-    SCENE.set(Some(Scene { body: Compute::new(garment), layout: [0; 15], points: Vec::new(), travel: 0. }));
+    SCENE.set(Some(Scene { garment, points: Vec::new(), travel: 0. }));
     true
 }
 
 // Only fitted hosts which can update their index buffer opt in.
 #[no_mangle]
 pub extern "C" fn breakable() -> bool {
-    scene(|s| s.body.ready().unwrap().enable_fracture(tactile_fabric::Fracture::default()))
+    scene(|s| s.garment.enable_fracture(tactile_fabric::Fracture::default()))
 }
 
 #[no_mangle]
 pub extern "C" fn split_count() -> usize {
-    scene(|s| s.body.splits().len())
+    scene(|s| s.garment.splits().len())
 }
 
 #[no_mangle]
 pub extern "C" fn opening(i: usize) -> f32 {
-    scene(|s| s.body.ready().unwrap().opening(i).unwrap_or_default())
+    scene(|s| s.garment.opening(i).unwrap_or_default())
 }
 
 // All pointers are borrowed until the next mutation of this instance.
 #[no_mangle]
 pub extern "C" fn split_anchor(i: usize) -> *const f32 {
-    scene(|s| s.body.splits().get(i).map_or(std::ptr::null(), |e| e.rest.as_ptr()))
+    scene(|s| s.garment.splits().get(i).map_or(std::ptr::null(), |e| e.rest.as_ptr()))
 }
 
 #[no_mangle]
 pub extern "C" fn bank_len(i: usize, side: usize) -> usize {
-    scene(|s| s.body.splits().get(i).and_then(|e| e.banks.get(side)).map_or(0, Vec::len))
+    scene(|s| s.garment.splits().get(i).and_then(|e| e.banks.get(side)).map_or(0, Vec::len))
 }
 
 #[no_mangle]
 pub extern "C" fn bank(i: usize, side: usize) -> *const u32 {
-    scene(|s| s.body.splits().get(i).and_then(|e| e.banks.get(side)).map_or(std::ptr::null(), |v| v.as_ptr()))
+    scene(|s| s.garment.splits().get(i).and_then(|e| e.banks.get(side)).map_or(std::ptr::null(), |v| v.as_ptr()))
 }
 
 // Each damage worker owns a separate Wasm instance. No solver buffers or

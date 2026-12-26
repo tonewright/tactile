@@ -10,10 +10,6 @@ const source=readFileSync(new URL("motion.js",import.meta.url),"utf8");
 let now=0,timer;
 const queue=[],self={};
 runInNewContext(source+"\nmotionWorker()",{
-  async createCompute(){
-    if(!device)throw Error("No adapter");
-    return device;
-  },
   self,WebAssembly,performance:{timeOrigin:0,now:()=>now},
   setTimeout(fn,delay){return timer={at:now+delay,fn};},
   clearTimeout(){timer=null;},
@@ -84,45 +80,55 @@ while(timer){
 }
 assert.equal(queue[0].active,0);
 
-// A missing adapter must not swallow a grab queued during initialization.
+// Use the real transfer list at each hop. Hold a partner reply across
+// another deadline and a reset. Only the clock worker may schedule ticks.
 while(queue.length)consume();
-let device=null;
-const flush=()=>new Promise(resolve=>setImmediate(resolve));
-send({...reset,epoch:3,gpu:true});
-send(grab);
-await flush();
-assert.equal(queue.shift().reason,"No adapter");
+const helper={},mail=[];
+function port(){
+  return {postMessage(data,transfer){
+    const copy=structuredClone(data,{transfer});
+    mail.push(()=>this.other.onmessage({data:copy}));
+  }};
+}
+const left=port(),right=port();
+left.other=right;right.other=left;
+function flush(){while(mail.length)mail.shift()();}
+runInNewContext(source+"\nmotionWorker()",{
+  self:helper,WebAssembly,performance:{timeOrigin:0,now:()=>now}
+});
+helper.onmessage({data:{init:module,inputs:[null],port:right,helper:true}});
+send({init:module,inputs:[null],port:left});
+send({...reset,epoch:3});
+const pair={...grab,mate:{index:1,vertex,by:grab.by}};
+send(pair);
+flush();
+assert.equal(queue[0].poses.length,2);
 consume();
+for(let i=1;i<=38;i++){
+  advance();flush();
+  if(i>=8&&i<25)continue;
+  if(i===25){consume();consume();flush();}
+  assert.equal(queue.length,1);
+  const {poses,ticks}=queue[0];
+  assert.equal(ticks,i);
+  assert.deepEqual(poses.map(p=>p.index),[0,1]);
+  assert.deepEqual(poses[0].points,poses[1].points);
+  consume();
+}
 advance();
-assert.equal(queue[0].ticks,1);
-consume();
-
-// Interrupt one pending step. Keep the CPU fallback, a queued release
-// and the next reset in order, even while the pacer fires again.
-let resume,closed=false;
-device={
-  async solve([{sim}]){
-    assert.ok(sim.prepare_compute(0,0,0,0,0));
-    await new Promise(resolve=>resume=resolve);
-    assert.ok(sim.complete_compute(false)<0);
-    throw Error("Lost device");
-  },
-  close(){closed=true;}
-};
-send({...reset,epoch:4,gpu:true});send(grab);
-await flush();
-assert.equal(queue.shift().backend,"WebGPU");
-consume();
 advance();
-send({release:true});
-advance();
-assert.equal(queue.length,0);
-send({...reset,epoch:5});
-resume();
-await flush();
-assert.ok(closed);
-assert.equal(queue.shift().reason,"Lost device");
-assert.equal(queue[0].ticks,1);
-assert.equal(queue[1].epoch,5);
-assert.equal(queue[1].ticks,0);
+assert.equal(mail.length,1);
+send({...reset,refit:false,epoch:4});
+flush();
 assert.equal(timer,null);
+assert.deepEqual(queue.map(f=>[f.epoch,f.ticks]),[[3,39],[4,0]]);
+while(queue.length)consume();
+// A right-only pull still works after returning the paired buffers.
+send({...grab,index:1});
+advance();flush();
+assert.deepEqual(queue[0].poses.map(p=>p.index),[1]);
+assert.equal(queue[0].held,true);
+consume();
+send({release:true});
+advance();flush();
+assert.equal(queue[0].held,false);

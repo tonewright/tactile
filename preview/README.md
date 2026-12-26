@@ -10,17 +10,9 @@ The [120 Hz worker](PERFORMANCE.md) advances the simulation separately from the 
 Fine simulation uses 48 samples around and a 6.5 mm row pitch.
 The lighter option uses 32 and 9 mm. Grip and resolution changes refit the specimen. Force applies on press.
 
-## Live compute
-
-**GPU solver** requests WebGPU in the simulation worker. The label shows the actual
-backend. A missing adapter, rejected result or device failure selects the CPU worker.
-Hover the fallback label for the reason. The measured tick rate updates during motion.
-The target stays at 120 Hz. Slow frames can reuse a pose, and the worker limits catch-up.
-
 **Both legs** mirrors the next fitted sample motion, including Hard pull. Interactive
 pointer grabs still select one side. Select **Fine simulation** for the dense grid.
-Pass `--gpu` to the build command to write `target/Tactile-GPU.html` with these options
-preselected. Keep a GPU build made from local specimens private too.
+The measured tick rate updates during motion.
 
 ## Fitted specimens
 
@@ -110,27 +102,17 @@ $env:NODE_PATH=(Resolve-Path target/browser/node_modules).Path
 node preview/profile.cjs target/Tactile-local.html
 ```
 
-Run these optional GPU checks on a WebGPU-capable machine. The first uses the
-generated sleeve. The fitted trajectory check expects a pair centred on the lab picks
-and a material which tears on the 25 N pull. The last line adds competing WebGL work.
-
-```powershell
-node preview/check-compute.cjs
-node preview/check-compute.cjs target/Tactile-local.html
-node preview/profile.cjs target/Tactile-local.html 0 roll,hard --both --fine --gpu
-node preview/profile.cjs target/Tactile-local.html 0 roll,hard --both --fine --gpu --load=32
-```
-
-Omit `--gpu` for the CPU control on a default build. Use `--load=N` for 1–64 full-screen
-draws per competing frame. Record the reported time and cadence. The same draw count
-can have very different costs across devices. The benchmark fails on CPU fallback or
-a missing second piece when both are requested on WebGPU.
+For the paired Fine workload run
+`node preview/profile.cjs target/Tactile-local.html 0 roll,hard --both --fine`.
+Optionally add `--load=N` for 1–64 full-screen draws per competing frame.
+Record the reported time and cadence. Costs vary across devices.
 
 Append a zero-based style index to profile a different material. The benchmark opens the packaged file
 at 1250 by 940 CSS pixels. Optionally append a comma-separated selection such as `roll,hard,edge`.
 One warm-up and two recorded trials per action cover ticks 3 through 90 of the drag. The number of
-displayed poses varies with refresh and load. Reset is excluded. Solve and map run on the worker.
-Map includes preparing normal, area and topology data. CPU covers the main animation callback,
+displayed poses varies with refresh and load. Reset is excluded. Solve and map report the
+slower piece for each phase. Map includes preparing normal, area and topology data. Work
+measures the whole batch on the clock worker, including communication and catch-up ticks. CPU covers the main animation callback,
 including buffer uploads and draw submission. Age is time from publication to main-thread collection.
 GPU uses elapsed queries over draw passes where supported. These costs overlap. The final triples
 give estimated physics and draw rates for each trial, then missed clock intervals.

@@ -123,15 +123,10 @@ impl Pinch {
         self.lost
     }
 
-    pub(crate) fn constraint(&self, j: usize) -> (P, f32, f32) {
-        let limit = if self.sliding[j] { self.most[j] * self.kinetic } else { self.most[j] };
-        (self.to[j], self.most[j] * self.firm, limit)
-    }
-
     pub(crate) fn held(&self, j: usize, x: P) -> (P, f32) {
-        let (target, spring, limit) = self.constraint(j);
-        let off = sub(target, x);
-        let stiff = spring.min(limit / norm(off).max(1e-12));
+        let off = sub(self.to[j], x);
+        let limit = if self.sliding[j] { self.most[j] * self.kinetic } else { self.most[j] };
+        let stiff = (self.most[j] * self.firm).min(limit / norm(off).max(1e-12));
         (scale(off, stiff), stiff)
     }
 

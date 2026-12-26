@@ -120,14 +120,9 @@ const {pathToFileURL}=require('node:url');
    }
    requestAnimationFrame(frame);
  },load);
- const compute=process.argv.includes('--gpu'),both=process.argv.includes('--both');
+ const both=process.argv.includes('--both');
  await p.locator('#both').setChecked(both);
- await p.locator('#compute').setChecked(compute);
- if(compute){
-   await p.waitForFunction(()=>document.querySelector("#backend").textContent!=="CPU");
-   if(await p.locator("#backend").textContent()!=="WebGPU")throw Error(await p.locator("#backend").getAttribute("title"));
- }
- console.log(compute?"WebGPU":"CPU",both?"pair":"single");
+ console.log("CPU",both?"pair":"single");
  for(const fine of process.argv.includes('--fine')?[true]:[false,true]){
    await p.locator('#fine').setChecked(fine);
    const actions=process.argv[4]?.split(',')??(await p.locator('#hard').count()?['edge','patch','roll','intact','hard']:['edge','patch','roll']);
@@ -151,7 +146,6 @@ const {pathToFileURL}=require('node:url');
       });
       if(error)throw error;
       if(measured.length<2)throw Error("Insufficient worker samples");
-      if(compute&&measured.some(r=>r.pieces!==(both?2:1)))throw Error("Missing GPU solves: "+JSON.stringify(measured.find(r=>r.pieces!==(both?2:1)))+" "+await p.locator("#backend").getAttribute("title"));
       if(rep){
         all.push(...measured);
         if(load){
@@ -169,7 +163,7 @@ const {pathToFileURL}=require('node:url');
        console.log("competing GPU median/p95 ms",...[.5,.95].map(f=>service[Math.ceil(f*service.length)-1].toFixed(2)));
      }
      const stats=k=>{const a=all.map(v=>v[k]).filter(Number.isFinite).sort((a,b)=>a-b);return [.5,.95].map(f=>a[Math.ceil(f*a.length)-1]?.toFixed(2)??'n/a').join('/')};
-     console.log(fine?'fine':'light',action,'n',all.length,'median/p95 ms',...['solve',...compute?['prepare','encode','wait','kernel','post','upload','dispatches']:[],'map','cpu','gpu','age','interval'].map(k=>k+' '+stats(k)), 'buffers KiB '+stats('bytes'),'tickHz/drawHz/dropped',rates.map(a=>a.join('/')).join(' '));
+     console.log(fine?'fine':'light',action,'n',all.length,'median/p95 ms',...['solve','map','work','cpu','gpu','age','interval'].map(k=>k+' '+stats(k)), 'buffers KiB '+stats('bytes'),'tickHz/drawHz/dropped',rates.map(a=>a.join('/')).join(' '));
    }
  }
  } finally {await b.close()}

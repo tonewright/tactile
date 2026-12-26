@@ -244,8 +244,9 @@ impl Cloth {
         &self.at
     }
 
-    pub(crate) fn pose(&self) -> (&[P], &[u32]) {
-        (&self.at, &self.ring)
+    /// The limb's ring a point is over.
+    pub fn ring(&self, point: usize) -> u32 {
+        self.ring[point]
     }
 
     pub(crate) fn contacts(&self) -> usize {
@@ -361,41 +362,6 @@ impl Cloth {
         effort: Effort,
         fixed: bool,
     ) -> f32 {
-        let Some((target, by, damage)) = self.begin(travel, seconds, fixed, (weave, limb, knit)) else {
-            return 0.;
-        };
-        let h = seconds / effort.steps as f32;
-        let was = self.hand;
-        for k in 1..=effort.steps {
-            let hand = was + (target - was) * k as f32 / effort.steps as f32;
-            self.move_hand(limb, hand, scale(by, 1.0 / effort.steps as f32));
-            self.substep(weave, limb, knit, h, effort.sweeps);
-            if self.local || k == effort.steps {
-                if let Some(pinch) = &mut self.pinch {
-                    pinch.slid(&self.at, &self.awake);
-                }
-            }
-        }
-        damage
-    }
-
-    fn move_hand(&mut self, limb: &Limb, hand: f32, by: P) {
-        self.hand = hand;
-        if self.homing() {
-            self.still.fill(0);
-        }
-        if let Some(pinch) = &mut self.pinch {
-            pinch.moved(limb, by, &self.ring);
-        }
-    }
-
-    fn begin(
-        &mut self,
-        travel: f32,
-        seconds: f32,
-        fixed: bool,
-        (weave, limb, knit): (&Weave, &Limb, &Knit),
-    ) -> Option<(f32, P, f32)> {
         let by = self.pinch.as_mut().map_or([0.0; 3], Pinch::going);
         let travel = match &self.pinch {
             Some(pinch) if pinch.hooks => (self.hooked + pinch.travel(limb, by)).clamp(0.0, self.reach.max(0.0)),
@@ -406,7 +372,7 @@ impl Cloth {
             self.left = false;
         }
         if travel == 0.0 && self.homing() && self.worn(weave) {
-            return None;
+            return 0.;
         }
         // The fitted local grip was calibrated with two substeps per
         // damping and damage sample. Keep that material clock even when
@@ -431,8 +397,9 @@ impl Cloth {
         };
         if !second && self.pinch.is_none() && travel == self.hand && self.rested >= SET {
             self.stilled();
-            return None;
+            return 0.;
         }
+        let h = seconds / effort.steps as f32;
         let was = self.hand;
         self.rested = if travel == was { (self.rested + rest).min(SET) } else { 0.0 };
         if travel != was {
@@ -442,7 +409,22 @@ impl Cloth {
                 }
             }
         }
-        Some((travel, by, damage))
+        for k in 1..=effort.steps {
+            self.hand = was + (travel - was) * k as f32 / effort.steps as f32;
+            if self.homing() {
+                self.still.fill(0);
+            }
+            if let Some(pinch) = &mut self.pinch {
+                pinch.moved(limb, scale(by, 1.0 / effort.steps as f32), &self.ring);
+            }
+            self.substep(weave, limb, knit, h, effort.sweeps);
+            if self.local || k == effort.steps {
+                if let Some(pinch) = &mut self.pinch {
+                    pinch.slid(&self.at, &self.awake);
+                }
+            }
+        }
+        damage
     }
 
     /// Whether it is worn again, each point then where it was made.
@@ -502,11 +484,6 @@ impl Cloth {
 
     fn substep(&mut self, weave: &Weave, limb: &Limb, knit: &Knit, h: f32, sweeps: u32) {
         self.predict(weave, limb, knit, h);
-        self.relax(weave, knit, h, sweeps);
-        self.finish(weave, knit, h);
-    }
-
-    fn relax(&mut self, weave: &Weave, knit: &Knit, h: f32, sweeps: u32) {
         let n = self.at.len();
         let mut awake = std::mem::take(&mut self.order);
         awake.clear();
@@ -538,10 +515,6 @@ impl Cloth {
             }
         }
         self.order = awake;
-    }
-
-    fn finish(&mut self, weave: &Weave, knit: &Knit, h: f32) {
-        let n = self.at.len();
         for pair in self.layers.pairs.iter_mut().filter(|pair| pair.on) {
             let of = weave.patches[pair.patch as usize].of.map(|v| self.at[v as usize]);
             let on = self.at[pair.point as usize];
@@ -697,7 +670,3 @@ fn rubbed(own: &mut Own, normal: P, aside: P, stiff: f32, by: f32) {
         own.1[at] += stiff;
     }
 }
-
-#[cfg(feature = "compute")]
-#[path = "probe.rs"]
-pub(crate) mod probe;

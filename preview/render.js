@@ -5,7 +5,7 @@ function controls(sample,home,reset,view){
   $("reset").onclick=home;
   $("force").oninput=e=>$("forceValue").textContent=e.target.value+" N";
   $("friction").oninput=e=>$("gripValue").textContent=(+e.target.value).toFixed(1)+"×";
-  $("friction").onchange=$("fine").onchange=$("compute").onchange=reset;
+  $("friction").onchange=$("fine").onchange=reset;
   for(const id of ["heat","yarn"])$(id).onclick=()=>{
     const heat=id==="heat";
     $("heat").setAttribute("aria-pressed",heat);$("yarn").setAttribute("aria-pressed",!heat);

@@ -26,7 +26,6 @@ def swatches(path):
 
 cli = argparse.ArgumentParser()
 cli.add_argument("--pair", nargs=2, type=Path, help="Local fitted left and right specimens")
-cli.add_argument("--gpu", action="store_true", help="Start with the WebGPU solver, Fine and paired sample motions")
 cli.add_argument("--scalar", action="store_true", help="Build for Wasm engines without SIMD")
 cli.add_argument("--swatches", type=Path, help="Local surface bindings and PNG map sets for a fitted pair")
 args = cli.parse_args()
@@ -53,9 +52,7 @@ subprocess.run(["cargo", "build", "--locked", "--release", "--target",
                 "wasm32-unknown-unknown", "-p", "tactile-lab"], check=True, env=build_env)
 binary = target / "wasm32-unknown-unknown/release/tactile_lab.wasm"
 html = (here / "lab.html").read_text(encoding="utf-8")
-shader = json.dumps((here / "solve.wgsl").read_text(encoding="utf-8"))
-html = html.replace("{{runtime}}", "const computeSource=" + shader + ";\n{{runtime}}")
-runtime = ["compute.js", "motion.js"] + (["mesh.js"] if parts else [])
+runtime = ["motion.js"] + (["mesh.js"] if parts else [])
 html = html.replace("{{runtime}}", "\n".join((here / script).read_text(encoding="utf-8") for script in runtime))
 for name in ("style.css", "lab.js", "render.js"):
     source = "pair.js" if parts and name == "lab.js" else name
@@ -96,9 +93,6 @@ if parts:
     # Put data in its own script. Treat local names as text even if they contain end tags.
     payload = "const fitted=" + json.dumps(parts) + ",bundle=" + json.dumps(bundle).replace("<", "\\u003c") + ";"
     html = html.replace("<script>const binary=", "<script>" + payload + "</script><script>const binary=")
-if args.gpu:
-    for key in ("compute", "fine", "both"):
-        html = html.replace(f'id="{key}" type="checkbox">', f'id="{key}" type="checkbox" checked>')
-out = target / ("Tactile-GPU.html" if args.gpu else "Tactile-local.html" if parts else "Tactile.html")
+out = target / ("Tactile-local.html" if parts else "Tactile.html")
 out.write_text(html.replace("{{wasm}}", encode(binary)), encoding="utf-8")
 print(out.resolve())
