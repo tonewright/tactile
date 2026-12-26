@@ -210,6 +210,30 @@ impl Cloth {
         cloth
     }
 
+    pub(crate) fn held_points(&self) -> impl Iterator<Item = usize> + '_ {
+        self.pinch.iter().flat_map(Pinch::points)
+    }
+
+    pub(crate) fn split(&mut self, v: usize, keep_new: bool, wake: &[usize]) {
+        // Inherit velocities and contact state. The two new masses add up to the old one.
+        macro_rules! copy_point {
+            ($($field:ident),*) => { $(self.$field.push(self.$field[v]);)* };
+        }
+        copy_point!(
+            at, speed, before, toward, grip, gripped, ring, fit, down, held, sweep, along, fixed, awake, still,
+            stirred, skin
+        );
+        if let Some(pinch) = &mut self.pinch {
+            pinch.split(v, keep_new);
+        }
+        for &i in wake {
+            self.still[i] = 0;
+            self.awake[i] = !self.fixed[i];
+        }
+        self.layers.forget();
+        self.rested = 0.;
+    }
+
     /// Where each point is.
     pub fn at(&self) -> &[P] {
         &self.at
@@ -230,7 +254,7 @@ impl Cloth {
     pub fn pinch(
         &mut self,
         (weave, limb): (&Weave, &Limb),
-        centre: P,
+        (centre, patch): (P, Option<[u32; 3]>),
         (reach, holds, thick): (f32, f32, f32),
         most: f32,
         local: Option<(f32, f32)>,
@@ -238,8 +262,13 @@ impl Cloth {
         if !centre.iter().all(|x| x.is_finite()) {
             return false;
         }
-        let Some(mut pinch) = Pinch::new((&weave.worn, &self.at, &self.held), centre, (reach, holds, thick), limb)
-        else {
+        let Some(mut pinch) = Pinch::new(
+            (&weave.worn, &self.at, &self.held),
+            centre,
+            (reach, holds, thick),
+            limb,
+            patch.map(|of| (&weave.near, of)),
+        ) else {
             return false;
         };
         // A fingertip can hold a few strands at the opening without

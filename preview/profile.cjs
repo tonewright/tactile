@@ -61,11 +61,17 @@ const {pathToFileURL}=require('node:url');
  });
  for(const fine of [false,true]){
    await p.locator('#fine').setChecked(fine);
-   for(const action of ['edge','patch','roll']){
+   const actions=await p.locator('#hard').count()?['edge','patch','roll','intact','hard']:['edge','patch','roll'];
+   for(const action of actions){
+     if(action==='intact'||action==='hard')await p.locator('#rip').setChecked(action==='hard');
      const all=[];
      for(let rep=0;rep<3;rep++){
-      await p.evaluate(id=>{window.rows=[];window.queries=[];document.querySelector('#'+id).click();window.run=1},action);
+      await p.evaluate(id=>{window.rows=[];window.queries=[];document.querySelector('#'+id).click();window.run=1},action==='intact'?'hard':action);
       await p.waitForFunction(()=>window.run===0);
+      if(action==='intact'||action==='hard'){
+        const count=await p.locator('#damage').textContent();
+        if((count==='0 tears')!==(action==='intact'))throw Error(action+' produced '+count);
+      }
       const measured=await p.evaluate(()=>{
         const valid=gpu&&!g.getParameter(gpu.GPU_DISJOINT_EXT);
         for(const [f,q] of queries){

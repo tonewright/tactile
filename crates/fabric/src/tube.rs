@@ -38,6 +38,8 @@ const MAX_POINTS: usize = 262_144;
 /// carried on it.
 #[derive(Clone, Debug)]
 pub struct Garment {
+    round: usize,
+    fracture: Option<crate::fracture::History>,
     limb: Limb,
     knit: Knit,
     weave: Weave,
@@ -63,10 +65,10 @@ pub struct Lies {
 
 /// A point of the garment: the patch it rides, its place on that and what is left, in the patch's own frame.
 #[derive(Clone, Copy, Debug)]
-struct Ride {
-    of: [u32; 3],
-    share: [f32; 3],
-    under: u32,
+pub(crate) struct Ride {
+    pub(crate) of: [u32; 3],
+    pub(crate) share: [f32; 3],
+    pub(crate) under: u32,
     off: P,
     rest: [P; 3],
 }
@@ -336,6 +338,8 @@ impl Garment {
         });
         let rides = rides.collect();
         Some(Garment {
+            round: n,
+            fracture: None,
             limb,
             knit,
             weave,
@@ -352,8 +356,32 @@ impl Garment {
         })
     }
 
-    /// Worn again, and still.
+    /// Enable load-driven rupture on local pinches. Configure before taking hold.
+    /// Returns false for invalid values or an unsupported grid.
+    pub fn enable_fracture(&mut self, limits: crate::Fracture) -> bool {
+        if self.fracture.is_some() || self.slip().is_some() {
+            return false;
+        }
+        self.fracture = crate::fracture::History::new(&self.weave, &self.rides, self.round, limits);
+        self.fracture.is_some()
+    }
+
+    /// Ordered connectivity edits since the last reset. Use the new entries to open the display mesh.
+    pub fn splits(&self) -> &[crate::Split] {
+        self.fracture.as_ref().map_or(&[], |h| &h.splits)
+    }
+
+    /// Separation in metres between the two independent points of a split.
+    pub fn opening(&self, index: usize) -> Option<f32> {
+        self.fracture.as_ref()?.opening(self.cloth.at(), index)
+    }
+
+    /// Worn again, and still. Repairs any split.
     pub fn again(&mut self) {
+        if let Some(history) = &mut self.fracture {
+            history.repair(&mut self.weave, &mut self.rides, &self.limb, &self.knit);
+            self.mapped.clear();
+        }
         self.cloth.clone_from(&self.worn);
     }
 
@@ -364,6 +392,16 @@ impl Garment {
             return;
         }
         self.cloth.step((&self.weave, &self.limb, &self.knit), travel, seconds, effort);
+        if let Some(history) = &mut self.fracture {
+            if let Some(v) =
+                history.advance(&mut self.weave, &mut self.cloth, &mut self.rides, (&self.limb, &self.knit), seconds)
+            {
+                // Both banks changed connectivity even before they move.
+                if let Some(key) = self.mapped.get_mut(v) {
+                    key.1 = u32::MAX;
+                }
+            }
+        }
     }
 
     /// Fingers taking the fabric round its own point `place` with a press of `force` newtons, `reach` metres about it:
@@ -386,13 +424,19 @@ impl Garment {
         let Some(one) = self.rides.get(place) else { return false };
         let centre = (0..3).fold([0.0; 3], |sum, c| add(sum, scale(self.weave.worn[one.of[c] as usize], one.share[c])));
         let holds = 2.0 * self.knit.grip * force;
-        self.cloth.pinch(
+        let taken = self.cloth.pinch(
             (&self.weave, &self.limb),
-            centre,
+            (centre, (!self.splits().is_empty()).then_some(one.of)),
             (reach, holds, self.knit.thick),
             self.reach,
             local.then_some((self.knit.grip, self.knit.slip)),
-        )
+        );
+        if taken {
+            if let Some(history) = &mut self.fracture {
+                history.begin(&self.weave, &self.cloth, one, local);
+            }
+        }
+        taken
     }
 
     /// Cumulative slip in metres under the current fingertip, weighted by
@@ -409,6 +453,9 @@ impl Garment {
     /// The fingers opened: where the garment's edge now is, as a hand's travel down the limb, none where nothing was
     /// pinched.
     pub fn let_go(&mut self) -> Option<f32> {
+        if let Some(history) = &mut self.fracture {
+            history.release();
+        }
         self.cloth.let_go(&self.limb)
     }
 
@@ -427,7 +474,7 @@ impl Garment {
         let first = mapped.is_empty();
         dirty.resize(at.len(), true);
         dirty.fill(first);
-        mapped.resize(at.len(), ([0.; 3], 0));
+        mapped.resize(at.len(), ([0.; 3], u32::MAX));
         let mut changed = first;
         for (i, &point) in at.iter().enumerate() {
             let key = (point, cloth.ring(i));
@@ -504,3 +551,7 @@ fn sparse_mapping_matches_a_fresh_projection_including_after_reset() {
     }
     check(&mut g);
 }
+
+#[cfg(test)]
+#[path = "fracture_tests.rs"]
+mod fracture_tests;

@@ -63,16 +63,17 @@ pub struct Weave {
 /// A list a point.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Rows<T> {
-    first: Vec<u32>,
+    spans: Vec<[u32; 2]>,
     all: Vec<T>,
 }
 
 impl<T: Clone> Rows<T> {
     pub(crate) fn of(lists: Vec<Vec<T>>) -> Rows<T> {
-        let mut rows = Rows { first: vec![0], all: Vec::new() };
+        let mut rows = Rows { spans: Vec::with_capacity(lists.len()), all: Vec::new() };
         for list in lists {
+            let start = rows.all.len() as u32;
             rows.all.extend(list);
-            rows.first.push(rows.all.len() as u32);
+            rows.spans.push([start, rows.all.len() as u32]);
         }
         rows
     }
@@ -81,24 +82,42 @@ impl<T: Clone> Rows<T> {
     where
         T: Default,
     {
-        self.first.clear();
-        self.first.resize(points + 1, 0);
-        each().for_each(|(v, _)| self.first[v as usize + 1] += 1);
-        for v in 0..points {
-            self.first[v + 1] += self.first[v];
+        self.spans.clear();
+        self.spans.resize(points, [0; 2]);
+        each().for_each(|(v, _)| self.spans[v as usize][1] += 1);
+        let mut total = 0;
+        for span in &mut self.spans {
+            let count = span[1];
+            *span = [total, total];
+            total += count;
         }
         self.all.clear();
-        self.all.resize(self.first[points] as usize, T::default());
+        self.all.resize(total as usize, T::default());
         for (v, one) in each() {
-            self.all[self.first[v as usize] as usize] = one;
-            self.first[v as usize] += 1;
+            let end = &mut self.spans[v as usize][1];
+            self.all[*end as usize] = one;
+            *end += 1;
         }
-        self.first.copy_within(0..points, 1);
-        self.first[0] = 0;
+    }
+
+    // Only a crack can change a static row. Reuse its slot where possible.
+    pub(crate) fn replace(&mut self, v: usize, data: &[T]) {
+        if v == self.spans.len() {
+            self.spans.push([0; 2]);
+        }
+        let [a, b] = self.spans[v];
+        if data.len() <= (b - a) as usize {
+            self.all[a as usize..a as usize + data.len()].clone_from_slice(data);
+            self.spans[v][1] = a + data.len() as u32;
+        } else {
+            self.spans[v] = [self.all.len() as u32, (self.all.len() + data.len()) as u32];
+            self.all.extend_from_slice(data);
+        }
     }
 
     pub(crate) fn at(&self, point: usize) -> &[T] {
-        &self.all[self.first[point] as usize..self.first[point + 1] as usize]
+        let [a, b] = self.spans[point];
+        &self.all[a as usize..b as usize]
     }
 }
 

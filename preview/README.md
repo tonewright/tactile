@@ -102,18 +102,48 @@ submission. GPU uses elapsed queries over the draw passes where supported. The t
 Intervals are browser animation timestamps between rendered frames. These include the refresh cadence.
 They do not measure display latency. Record the browser, graphics adapter, CPU, refresh rate and load.
 
-## Trying a run on the fitted pair
+## Pulling a hole in the fitted pair
 
-With authored UVs supplied by `--swatches`, choose **Sample tear** to zoom to a run or choose
-**Tear** and tap the fabric. Drag up to 80 mm from the initial press to widen the hole and
-extend its ladders through five further stages. The lab uses a distance gesture for
-repeatability. The trigger does not measure stress. **Grab** stretches the marked fabric.
-**Clear** repairs it in place. Reset pair and changing material remove marks. Replays, grip
-changes and resolution changes preserve them.
+With authored UVs supplied by `--swatches`, leave **Grab** and **Pull to rip** on. Pull the
+middle of a stocking sideways and hold. Increase **Pinch force** if the fabric slips. Let go
+to see the opening recoil, then grab one of its edges. The default pressure is 15 N. A weak
+press or short tug may leave the knit intact. **Hard pull · 25 N** replays a fixed pressure and
+trajectory on the first leg. Turn **Pull to rip** off to replay it with an intact grid. The
+force slider applies to your grabs. Cuff roll uses the separate whole-opening control.
 
-Opening the tool starts a worker from the inline page. The worker solves the rest directions
+Physical splits persist through release, rotation and re-grabbing. Starting another sample,
+changing style, grip, resolution or the fracture switch, clearing physical damage or resetting
+the pair restores the mesh. The lab keeps no damage across reloads. **Snag** and the **Tear**
+tool remain visual. Tap to mark a snag or drag up to 80 mm to extend its ladders through five
+stages. Clear repairs purely visual marks in place. A manual mark does not weaken the mesh.
+
+The first mark or physical break starts a worker for optical detail. It solves the rest directions
 once per side and returns changed pixel rectangles. It serializes edits and clears. Old replies
 are ignored after reset. The display uploads patches and refreshes mipmaps once per dirty
 leg per draw. Hover over the tear count to see the last worker time and transfer size.
 Only the supplied fitted surface has an authored UV atlas. The synthetic sleeve and pairs
 without swatches retain their motion controls.
+
+The browser benchmark includes `intact` and `hard` for the same 25 N replay on swatch builds.
+It checks that only the second run opens a hole. Run the native force sweep with
+`cargo run --release --locked -p tactile-lab --example rupture`. Optionally append
+`-- local/left-welt.bin` for a fitted leg. It reports first failure frame, split count,
+peak and residual gap, slip, ordinary moving solver median/p95 and the worst split step.
+
+### Reference run for physical tearing
+
+Chrome 159 (ANGLE D3D11), RTX 4090, i9-13900KF, release Wasm on one browser thread,
+separate optical worker, shared machine, 1250 × 940, first fitted lace style. Each cell gives
+median / p95 milliseconds over 88 moving frames. Both runs use the same 25 N side pull.
+The first worker fit and reset are outside these warm measurements.
+
+| Grid | Fracture | Solver | CPU callback | GPU draw |
+| --- | --- | ---: | ---: | ---: |
+| Light | Off | 0.90 / 2.10 | 2.80 / 4.00 | 0.46 / 1.02 |
+| Light | On | 1.80 / 3.10 | 3.90 / 5.30 | 0.59 / 1.38 |
+| Fine | Off | 1.50 / 3.40 | 3.50 / 5.30 | 0.53 / 1.03 |
+| Fine | On | 3.30 / 6.10 | 5.30 / 8.50 | 0.65 / 1.86 |
+
+The torn motion changes the number of moving points. These are end-to-end comparisons of
+the two callback workloads. The existing Fine full cuff roll still took 16.50 / 21.50 ms
+on the CPU. Frame intervals for the hard pull reached about 21 ms at p95 in both modes.

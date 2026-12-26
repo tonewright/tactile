@@ -53,3 +53,46 @@ const patch=readPatch();
 assert.equal(make(),0,"a repeated tear needs no upload");
 sim.mend();
 assert.deepEqual(readPatch(),patch);
+
+// The same displacement can slide under a loose grip or break the mesh
+// under a firm one. These checks do not load a damage map or a renderer.
+for(const fine of [0,1]){
+  sim.reset(fine,1);
+  assert.equal(sim.breakable(),1);
+  const mid=Math.floor(sim.rows()/2)*sim.around();
+  for(const pressure of [.3,3.5]){
+    sim.again();
+    assert.equal(sim.split_count(),0);
+    assert.equal(sim.pinch_local(mid,pressure),1);
+    let count=0;
+    for(let i=0;i<45;i++){
+      sim.drag(.002,0,0);
+      sim.step();
+      const next=sim.split_count();
+      assert.ok(next===count||next===count+1);
+      count=next;
+    }
+    if(pressure<1){
+      assert.equal(count,0);
+      assert.ok(sim.slip()>.05);
+      continue;
+    }
+    assert.ok(count>=2&&count<=10);
+    const gap=()=>Math.max(...Array.from({length:count},(_,i)=>sim.opening(i)));
+    const held=gap();
+    assert.ok(held>.01);
+    for(let i=0;i<count;i++){
+      const anchor=new Float32Array(sim.memory.buffer,sim.split_anchor(i),3);
+      assert.ok(anchor.every(Number.isFinite));
+      const banks=[0,1].map(side=>new Uint32Array(sim.memory.buffer,sim.bank(i,side),sim.bank_len(i,side)));
+      assert.ok(banks.every(bank=>bank.length>0&&bank.every(v=>v<sim.around()*sim.rows())));
+      assert.ok(banks[0].every(v=>!banks[1].includes(v)));
+    }
+    sim.release();
+    for(let i=0;i<110;i++)sim.step();
+    assert.equal(sim.split_count(),count);
+    assert.ok(gap()>.0005&&gap()<held);
+    sim.again();
+    assert.equal(sim.split_count(),0);
+  }
+}

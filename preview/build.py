@@ -54,6 +54,10 @@ if parts:
     html = html.replace('<div class="readout">', '<div class="readout"><div><span>Slip</span><b id="slip">0 mm</b></div>')
     html = html.replace("Grip and resolution changes reset the pair.", "Style, grip and resolution reset the pair.")
     if bundle:
+        html = html.replace('id="forceValue">10 N', 'id="forceValue">15 N').replace('max="40" step="1" value="10"', 'max="40" step="1" value="15"')
+        html = html.replace('<label class="toggle"><input id="fine"', '<div class="switches"><label class="toggle"><input id="fine"').replace(
+            'Fine simulation</label>', 'Fine simulation</label><label class="toggle"><input id="rip" type="checkbox" checked> Pull to rip</label></div>')
+        html = html.replace("Style, grip and resolution reset the pair.", "Style, grip and both switches reset the pair.")
         html = html.replace("<aside>", '<aside class="collection">').replace(
             "<h2>Sample motion</h2>",
             '<div class="swatch"><label for="fabric">Stocking style</label><button id="turn">Turn 180°</button></div><select id="fabric"></select>'
@@ -62,11 +66,11 @@ if parts:
         html = html.replace("<h2>Sample motion</h2>",
             '<div class="tools pair"><button id="grab" aria-pressed="true">Grab</button>'
             '<button id="tear" aria-pressed="false">Tear</button></div>'
-            '<div class="tearActions"><button id="snag">Sample tear</button>'
+            '<div class="tearActions"><button id="hard">Hard pull · 25 N</button><button id="snag">Snag</button>'
             '<output id="damage" aria-live="polite">0 tears</output><button id="mend">Clear</button></div>'
             '<h2>Sample motion</h2>')
         html = html.replace("Pinch the top edge to gather the cuff. Pull the fabric below it to stretch a patch, then release.",
-                            "Grab to stretch the knit. Switch to Tear to snag it or drag a longer run.")
+                            "Grab and pull firmly to rip the knit. Increase pinch force if it slips. Tear draws a snag.")
         html = html.replace("<script>const binary=", "<script>" + (here / "tears.js").read_text(encoding="utf-8") +
                             "</script><script>const binary=")
     # Put data in its own script. Treat local names as text even if they contain end tags.

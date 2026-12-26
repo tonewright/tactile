@@ -5,6 +5,8 @@
 //! drawn tight on, slides once pushed past that grip, and lies on itself where it bunches. Lengths are metres, forces
 //! newtons, times seconds.
 
+mod fracture;
+pub use fracture::{Direction, Fracture, Split};
 mod knit;
 mod layers;
 mod limb;

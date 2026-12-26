@@ -35,9 +35,27 @@ impl Pinch {
         centre: P,
         (reach, holds, thick): (f32, f32, f32),
         limb: &Limb,
+        connected: Option<(&crate::weave::Rows<u32>, [u32; 3])>,
     ) -> Option<Pinch> {
         let weight = |v: usize| (1.0 - (norm(sub(worn[v], centre)) / reach).powi(2)).max(0.0).powi(2);
-        let of: Vec<u32> = (0..worn.len()).filter(|&v| weight(v) > 0.0).map(|v| v as u32).collect();
+        // The two lips have coincident rest coordinates. Only take contacts
+        // reachable from the picked patch inside this fingertip.
+        let of: Vec<u32> = if let Some((near, seeds)) = connected {
+            let mut seen = vec![false; worn.len()];
+            let mut stack = seeds.to_vec();
+            let mut reached = Vec::new();
+            while let Some(v) = stack.pop() {
+                if std::mem::replace(&mut seen[v as usize], true) || weight(v as usize) <= 0. {
+                    continue;
+                }
+                reached.push(v);
+                stack.extend_from_slice(near.at(v as usize));
+            }
+            reached.sort_unstable();
+            reached
+        } else {
+            (0..worn.len()).filter(|&v| weight(v) > 0.0).map(|v| v as u32).collect()
+        };
         let all: f32 = of.iter().map(|&v| weight(v as usize)).sum();
         if !(all > 0.0 && holds > 0.0 && thick > 0.0) {
             return None;
@@ -73,6 +91,19 @@ impl Pinch {
             hooks,
             order,
         })
+    }
+
+    // A separating point leaves one side held. Its other side can retract freely.
+    pub(crate) fn split(&mut self, v: usize, keep_new: bool) {
+        let new = self.index.len();
+        self.order.push(new);
+        self.index.push(u32::MAX);
+        if keep_new {
+            if let Some(i) = self.of(v) {
+                self.of[i] = new as u32;
+                self.index.swap(v, new);
+            }
+        }
     }
 
     pub(crate) fn points(&self) -> impl Iterator<Item = usize> + '_ {

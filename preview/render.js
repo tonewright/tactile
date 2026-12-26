@@ -90,6 +90,7 @@ function renderer(canvas,n,rows,pair=false) {
       return vec2(clamp(mix(caught,body,cloth)+.4*edge,0.,1.),edge);
     }
     void main(){
+      if(mode==5){pixel=vec4(.085,.062,.07,uv.x);return;}
       vec2 yarnLeft=torn?surviving():vec2(1.,0.);
       if(mode==4){
         if(texture(coverageMap,uv.xy).a*yarnLeft.x<.45)discard;

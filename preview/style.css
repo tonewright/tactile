@@ -45,3 +45,7 @@ canvas.tearing{cursor:crosshair}
   .collection h2{margin-bottom:7px}.collection .readout{margin:12px 0;padding:10px 0}
   .collection p{margin-bottom:8px}.collection h1{font-size:28px}
 }
+
+.switches{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.switches label{font-size:13px;gap:6px;white-space:nowrap}
+.tearActions{flex-wrap:wrap}

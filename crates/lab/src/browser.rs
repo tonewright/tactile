@@ -114,6 +114,38 @@ pub extern "C" fn dress(fine: bool, grip: f32, material: u32) -> bool {
     true
 }
 
+// Only fitted hosts which can update their index buffer opt in.
+#[no_mangle]
+pub extern "C" fn breakable() -> bool {
+    scene(|s| s.garment.enable_fracture(tactile_fabric::Fracture::default()))
+}
+
+#[no_mangle]
+pub extern "C" fn split_count() -> usize {
+    scene(|s| s.garment.splits().len())
+}
+
+#[no_mangle]
+pub extern "C" fn opening(i: usize) -> f32 {
+    scene(|s| s.garment.opening(i).unwrap_or_default())
+}
+
+// All pointers are borrowed until the next mutation of this instance.
+#[no_mangle]
+pub extern "C" fn split_anchor(i: usize) -> *const f32 {
+    scene(|s| s.garment.splits().get(i).map_or(std::ptr::null(), |e| e.rest.as_ptr()))
+}
+
+#[no_mangle]
+pub extern "C" fn bank_len(i: usize, side: usize) -> usize {
+    scene(|s| s.garment.splits().get(i).and_then(|e| e.banks.get(side)).map_or(0, Vec::len))
+}
+
+#[no_mangle]
+pub extern "C" fn bank(i: usize, side: usize) -> *const u32 {
+    scene(|s| s.garment.splits().get(i).and_then(|e| e.banks.get(side)).map_or(std::ptr::null(), |v| v.as_ptr()))
+}
+
 // Each damage worker owns a separate Wasm instance. No solver buffers or
 // live JS views cross the worker boundary. Lengths are millimetres except
 // for the rest mesh and the break anchor (metres, Z up).

@@ -41,22 +41,28 @@ function tearHit(parts,x,z,angle){
   let depth=-Infinity,hit=null;
   const c=Math.cos(angle),s=Math.sin(angle);
   for(const part of parts){
-    const {rest,faces,posed:p}=part.surface;
-    for(let i=0;i<faces.length;i+=3){
-      const a=3*faces[i],b=3*faces[i+1],d=3*faces[i+2];
-      const az=p[a+2],bz=p[b+2],dz=p[d+2];
-      if(z<Math.min(az,bz,dz)||z>Math.max(az,bz,dz))continue;
-      const ax=p[a]*c-p[a+1]*s,bx=p[b]*c-p[b+1]*s,dx=p[d]*c-p[d+1]*s;
-      const det=(bx-ax)*(dz-az)-(dx-ax)*(bz-az);
-      if(Math.abs(det)<1e-12)continue;
-      const v=((x-ax)*(dz-az)-(dx-ax)*(z-az))/det;
-      const w=((bx-ax)*(z-az)-(x-ax)*(bz-az))/det,u=1-v-w;
-      if(u<0||v<0||w<0)continue;
-      const interpolate=(q,k)=>q[a+k]*u+q[b+k]*v+q[d+k]*w;
-      const y=interpolate(p,0)*s+interpolate(p,1)*c;
-      if(y<=depth)continue;
-      depth=y;
-      hit={part,at:[0,1,2].map(k=>interpolate(rest,k))};
+    const {rest,posed,skin,intact,binding}=part.surface;
+    // The leg blocks a grab through an opening. Compare the support
+    // and cloth in the same rotated frame used by the depth pass.
+    for(const support of part.splits?[true,false]:[false]){
+      const p=support?skin:posed,faces=support?intact:part.surface.faces;
+      for(let i=0;i<faces.length;i+=3){
+        const a=3*faces[i],b=3*faces[i+1],d=3*faces[i+2];
+        const az=p[a+2],bz=p[b+2],dz=p[d+2];
+        if(z<Math.min(az,bz,dz)||z>Math.max(az,bz,dz))continue;
+        const ax=p[a]*c-p[a+1]*s,bx=p[b]*c-p[b+1]*s,dx=p[d]*c-p[d+1]*s;
+        const det=(bx-ax)*(dz-az)-(dx-ax)*(bz-az);
+        if(Math.abs(det)<1e-12)continue;
+        const v=((x-ax)*(dz-az)-(dx-ax)*(z-az))/det;
+        const w=((bx-ax)*(z-az)-(x-ax)*(bz-az))/det,u=1-v-w;
+        if(u<0||v<0||w<0)continue;
+        const interpolate=(q,k)=>q[a+k]*u+q[b+k]*v+q[d+k]*w;
+        const y=interpolate(p,0)*s+interpolate(p,1)*c;
+        if(y<=depth)continue;
+        depth=y;
+        const vertex=binding[(u>=v&&u>=w?a:v>=w?b:d)/3];
+        hit=support?null:{part,i:vertex,at:[0,1,2].map(k=>interpolate(rest,k))};
+      }
     }
   }
   return hit;
@@ -66,9 +72,11 @@ function tearTools(parts,module,show){
   const count=$("damage"),canvas=document.querySelector("canvas");
   const hint=$("tip").textContent;
   let worker=null,epoch=0,enabled=false,failed=false,issued=0;
+  let cracks=0;
   function status(){
-    count.textContent=issued===1?"1 tear":issued+" tears";
-    $("mend").disabled=issued===0;
+    const total=issued+cracks;
+    count.textContent=total===1?"1 tear":total+" tears";
+    $("mend").disabled=total===0;
   }
   function fail(message){
     failed=true;
@@ -95,7 +103,7 @@ function tearTools(parts,module,show){
       show();
     };
     for(const [index,p] of parts.entries()){
-      const {rest,uv,faces}=p.surface;
+      const {rest,uv,intact:faces}=p.surface;
       worker.postMessage({module,index,mesh:{rest,uv,faces}});
     }
   }
@@ -122,8 +130,22 @@ function tearTools(parts,module,show){
     issued++;status();
     return event;
   }
-  // Discrete visual events, independent of frame rate. A future fracture solver
-  // can emit the same rest-space marks without reading a filtered texture.
+  // The cut itself lives in the mesh. Add a short ladder at its first
+  // dropped stitch, independently of the size of the gap under tension.
+  function broken(part,at,first){
+    if(first){
+      cracks++;status();part.runs=[];
+    }
+    if(part.runs.some(p=>Math.hypot(at[0]-p[0],at[1]-p[1],at[2]-p[2])<.032))return;
+    part.runs.push(at);
+    prepare();
+    if(failed)return;
+    worker.postMessage({index:parts.indexOf(part),epoch,mark:{at,seed:issued+cracks+2,hole:5,up:44,down:58,rungs:2.4}});
+  }
+  function repaired(){
+    if(cracks){cracks=0;clear();}
+  }
+  // Manual snags use discrete visual stages.
   function grow(event,mm){
     if(!event||failed||event.epoch!==epoch)return;
     const target=Math.min(5,Math.floor(mm/16));
@@ -141,7 +163,7 @@ function tearTools(parts,module,show){
   }
   $("tear").onclick=()=>tool(true);
   $("grab").onclick=()=>tool(false);
-  $("mend").onclick=clear;
+
   status();
-  return {clear,tool,begin,grow,hintForView,get enabled(){return enabled;}};
+  return {clear,tool,begin,grow,broken,repaired,hintForView,get enabled(){return enabled;}};
 }

@@ -29,7 +29,7 @@ synthetic specimen, a local-only fitted mesh option and a [native benchmark](cra
 | [tactile-cut](crates/cut) | Shares section and band data, including the cut digest. |
 | [tactile-touch](crates/touch) | Projects a pointer displacement through a camera and defines the default pinch force and reach. |
 | [tactile-chain](crates/chain) | Moves a small ordered set of bands along a limb with friction and recovery. Use when a host only poses bones. |
-| [tactile-fabric](crates/fabric) | Simulates stretch, bend, grip and fold contact on a knit grid. Returns each input vertex's position and rotation. |
+| [tactile-fabric](crates/fabric) | Simulates stretch, bend, grip and fold contact on a knit grid. Returns each input vertex's position and rotation and optional load-driven mesh splits. |
 | [tactile-tear](crates/tear) | Places holes and runs on a rest mesh. Builds an authored mip chain or updates a persistent texture by rectangle. No motion solver required. |
 | [union-find](crates/union-find) | Groups connected vertices with a stable representative. |
 
@@ -63,7 +63,42 @@ different effective properties for experiments. They have not been calibrated to
 A host owns picking, frame scheduling,
 bindings and persistence. It must clear a held point when the surface identity changes.
 
-## Tear a knitted surface
+## Pull until the knit breaks
+
+Opt in on a detailed garment before its first local pinch. The default thresholds are experimental.
+The band chain and ordinary cuff rolls do not fracture.
+
+```rust
+use tactile_fabric::{Fracture, Garment, LIVE};
+
+fn hard_pull(g: &mut Garment, vertex: usize) {
+    assert!(g.enable_fracture(Fracture::default()));
+    assert!(g.pinch_local(vertex, 25., 0.015));
+    let mut seen = 0;
+    for _ in 0..45 {
+        g.drag([0.00165, 0., 0.]);
+        g.step(0., 1. / 60., LIVE);
+        for split in &g.splits()[seen..] {
+            // Update triangles spanning split.banks[0] and split.banks[1].
+            // split.rest is the anchor for an optional visual run.
+            println!("Split at {:?}", split.rest);
+        }
+        seen = g.splits().len();
+    }
+    let travel = g.let_go().unwrap();
+    g.step(travel, 1. / 60., LIVE);
+}
+```
+
+Local tensile energy accumulates independently around and along the tube. A grip can slip before the
+fabric breaks. Each split creates two independently moving points. `opening(i)` measures their separation
+in metres. Keep stepping after release until the cloth sleeps. `again()` repairs all splits and resets
+the pose. Restore your original indices and reset the event cursor then. Each bank lists indices into
+the original vertex array, so all render copies sharing an attachment must follow it. A sparse mesh can
+have an empty bank and may need subdivision to display the cut. See [the fitted renderer](preview/pair.js)
+and [the mechanical limits](DECISIONS.md).
+
+## Draw holes and runs
 
 Supply the triangles and UVs actually used by the renderer. Use one map per independently damageable
 piece if their UVs overlap. `Rest` gives the up direction and units per metre. Anchor points use those
@@ -85,9 +120,8 @@ fn snag(mesh: Pieces<'_>, at: [f32; 3]) -> Option<(Damage, Region)> {
 Initialize a square linear texture of `surface.side()` texels per edge with `UNTOUCHED`.
 Apply each returned region to level zero at its origin, then filter the mip chain once per displayed
 update. Keep the unfiltered base level for small openings. Clear both the surface and its texture to
-repair. The [lab shader](preview/render.js) draws the surviving threads. This is visual damage.
-The knit still carries load through the hole. See [the design](DECISIONS.md) for the boundary with
-future fracture simulation.
+repair. The [lab shader](preview/render.js) draws the surviving threads. A texture mark alone leaves
+the load path intact. The fitted lab also uses marks for laddering near physical splits.
 
 ## Check a change
 
