@@ -26,6 +26,7 @@ pub(crate) struct Pinch {
     from: f32,
     going: P,
     pub(crate) hooks: bool,
+    rolling: bool,
     pub(crate) order: Vec<usize>,
 }
 
@@ -89,6 +90,7 @@ impl Pinch {
             from: on.down,
             going: [0.0; 3],
             hooks,
+            rolling: false,
             order,
         })
     }
@@ -123,6 +125,17 @@ impl Pinch {
         self.lost
     }
 
+    pub(crate) fn start_roll(&mut self) {
+        // The turning grip supplies a target for each strand. Preserve
+        // only accumulated slip relative to those moving targets.
+        self.rolling = true;
+        self.off.fill([0.; 3]);
+    }
+
+    pub(crate) fn turn(&mut self, j: usize, target: P) {
+        self.to[j] = add(target, self.off[j]);
+    }
+
     pub(crate) fn held(&self, j: usize, x: P) -> (P, f32) {
         let off = sub(self.to[j], x);
         let limit = if self.sliding[j] { self.most[j] * self.kinetic } else { self.most[j] };
@@ -136,7 +149,18 @@ impl Pinch {
         }
     }
 
-    pub(crate) fn going(&mut self) -> P {
+    pub(crate) fn going(&mut self, steps: u32) -> P {
+        // A coalesced pointer event can span several turns. Feed at
+        // most a fraction of a turn per 120 Hz tick to preserve contact.
+        if self.rolling {
+            let limit = steps as f32 * 0.004;
+            let distance = norm(self.going);
+            if distance > limit {
+                let step = scale(self.going, limit / distance);
+                self.going = sub(self.going, step);
+                return step;
+            }
+        }
         std::mem::take(&mut self.going)
     }
 
@@ -147,6 +171,9 @@ impl Pinch {
     pub(crate) fn moved(&mut self, limb: &Limb, by: P, rings: &[u32]) {
         self.finger = add(self.finger, by);
         self.ring = limb.over(self.finger, self.ring).ring;
+        if self.rolling {
+            return;
+        }
         for (j, &v) in self.of.iter().enumerate() {
             let to = add(self.finger, self.off[j]);
             let on = limb.over(to, rings[v as usize]);

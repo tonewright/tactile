@@ -21,6 +21,8 @@ host upload time, GPU frame time and frame interval p95 and p99. The current nat
 measures CPU scheduling and simulation only.
 
 Run these from the repository root. Omit the input paths for a generated sleeve.
+Add `--serial` for one thread and `--gather` to reproduce the original cuff motion
+in the native benchmark. By default the cuff case now uses the guided roll.
 
 ```sh
 cargo run --release --locked -p tactile-lab --example budget -- local/left-welt.bin
@@ -118,3 +120,25 @@ These are short tests. A separate paired roll run without synthetic graphics loa
 9.3 ms work at p95, 119 ticks/s and 112–118 draws/s. The two threads can overlap
 independent garments, but they still compete with other CPU work. Check the target
 game before raising quality defaults. These timings use the original gathered cuff motion.
+
+## Guided cuff roll
+
+Same Windows i9-13900KF and RTX 4090, release Rust and two fitted Fine lace stockings.
+Using the paced two-thread example above, host median / p95 was 0.010 / 0.014 ms.
+Worker median / p95 was 2.53 / 5.08 ms. All 180 measured batches completed within
+budget with no late polls or splits. Light worker time was 1.71 / 2.94 ms.
+
+Two runs of the paired Chrome 159 test above with the guided roll, release SIMD Wasm,
+1250 × 940 and the same 5.07 ms competing WebGL pass gave the following results.
+Each run used a warm-up and two measured drags. No simulation ticks were skipped.
+
+| Motion | Ticks/s | Fresh draws/s | Work median / p95 ms | Main callback p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Roll | 119 | 118–119 | 4.3 / 6.6 | 0.8 |
+| Roll repeat | 119 | 119 | 4.3 / 6.8 | 0.9 |
+| Hard pull | 120 | 74–107 | 2.2 / 3.6 | 0.8 |
+| Hard pull repeat | 120 | 118–119 | 2.3 / 3.5 | 0.7 |
+
+Presentation varied even with spare worker time. During the first hard pull test the
+competing context also slowed to 86–112 Hz. Roll draw intervals reached 14 ms at p95
+in both runs. These results leave the in-game frame budget open.

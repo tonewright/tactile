@@ -17,6 +17,8 @@ Open `target/Tactile.html` in a WebGL 2 browser with WebAssembly SIMD. For older
 `python preview/build.py --scalar`. Both versions work offline.
 
 Grab the edge to gather the cuff, or pull outward near a silhouette and let go.
+**Alt-drag the top rim** down to roll it outward. Drag back up during the same hold
+to unwind. **Cuff roll** replays a guided turn followed by release.
 Compare the same motion with different grip and pressure. **Stretch**
 shows local area change. The lab shows the measured tick rate and the most recent worker solve time. The readout retains the last
 active frame while the simulation sleeps.
@@ -58,7 +60,10 @@ fn pull(g: &mut Garment, vertex: usize, mut travel: f32) -> f32 {
 ```
 
 For a local pinch, call `pinch_local` in place of `pinch`. At an opening this lets the untouched side
-move under tension. The original `pinch` rolls the entire opening when a hold includes the rim.
+move under tension. The original `pinch` gathers the whole opening when a hold includes the rim.
+For an outward turn use `roll_cuff(vertex, force, reach)` or the native worker’s `Action::Roll`.
+The hold must reach the opening. Drag down the limb to feed cloth into the roll. On release the
+guide switches off and `let_go` returns the travel of the roll front.
 Keep stepping with the returned edge travel while `moving() > 0`. Consume `lies()` after the step on each
 displayed frame. Wake on new input even when the last step slept. The local grip yields contact by contact, switching from static friction to sliding friction as the
 load grows. Read cumulative slip with `Garment::slip()` before release. `LACE`, `SHEER` and `FISHNET` supply

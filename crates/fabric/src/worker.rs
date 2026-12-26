@@ -29,6 +29,12 @@ pub enum Action {
         reach: f32,
         local: bool,
     },
+    /// Guide the rim outward while dragging along the limb.
+    Roll {
+        vertex: usize,
+        newtons: f32,
+        reach: f32,
+    },
     Drag([f32; 3]),
     Release,
     /// Relax at the last travel, skipping sleeping pieces.
@@ -108,6 +114,9 @@ impl Job {
                     } else {
                         g.pinch(vertex, newtons, reach);
                     }
+                }
+                Action::Roll { vertex, newtons, reach } => {
+                    g.roll_cuff(vertex, newtons, reach);
                 }
                 Action::Drag(delta) => g.drag(delta),
                 Action::Release => *travel = g.let_go().unwrap_or(*travel),

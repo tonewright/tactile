@@ -62,7 +62,7 @@ if parts:
     html = html.replace("Interactive knit sleeve", "Interactive fitted stockings")
     html = html.replace("Knit sleeve", "Stockings").replace("Reset sleeve", "Reset pair").replace("the sleeve.", "the pair.")
     html = html.replace("01 &nbsp; / &nbsp; NYLON BLEND", "02 &nbsp; / &nbsp; FITTED PAIR")
-    html = html.replace("Drag the cuff down or pull a side outward", "Pull a side · Scroll to zoom · Right-drag to rotate")
+    html = html.replace("Alt-drag the rim to roll · Pull a side outward", "Alt-drag the rim to roll · Scroll to zoom · Right-drag to rotate")
     html = html.replace('id="edge">Cuff roll</button></div>',
                         'id="edge">Cuff pinch</button></div><div class="pair actions">'
                         '<button id="roll">Cuff roll</button><button id="focus">Zoom cuff</button></div>')

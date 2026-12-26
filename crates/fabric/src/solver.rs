@@ -92,6 +92,7 @@ pub struct Cloth {
     left: bool,
     local: bool,
     half: bool,
+    roll: Option<Roll>,
 }
 
 /// The points a hand holds; for each point, where on the limb the hand's sweep of it starts and how much limb is left past
@@ -115,6 +116,58 @@ struct Skin {
     // These terms stay constant for every sweep of this substep.
     heavy: f32,
     target: f32,
+    lift: f32,
+    curl: f32,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Grip {
+    Local,
+    Gather,
+    Roll,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Roll {
+    start: P,
+    stiffness: f32,
+    core_squared: f32,
+    pitch: f32,
+}
+
+impl Roll {
+    fn new(start: P, holds: f32, knit: &Knit) -> Self {
+        // Bending length under the fitted hoop tension. Limit the
+        // fingertip radius to what the two lab grids can represent.
+        let tension = (knit.round * knit.worn_round).max(1.);
+        let core = (3.5 * (knit.bend / tension).sqrt()).clamp(0.0045, 0.009);
+        Self {
+            start,
+            stiffness: HAND * 0.35 * (holds / 12.).min(1.),
+            core_squared: core * core,
+            pitch: knit.thick * 1.3 / std::f32::consts::PI,
+        }
+    }
+
+    // Walk from the moving tangent toward the original free edge.
+    // Approximate cross-sectional area increases with fed length and
+    // yarn thickness. The oval and lag model compression by the fingers.
+    // These are soft spring targets in the local limb frame.
+    fn guide(self, travel: f32, depth: f32, normal: P) -> Option<(f32, f32, f32)> {
+        let near = (0.5 + 0.5 * dot(normal, self.start)).clamp(0., 1.);
+        let fed = travel - 0.026 * (1. - near) * (travel / 0.04).min(1.);
+        if depth >= fed {
+            return None;
+        }
+        let radius = |length| f32::sqrt(self.core_squared + self.pitch * length);
+        let outer = radius(fed);
+        let r = radius(depth);
+        let angle = 2. * (fed - depth) / (outer + r);
+        // First harmonic correction for unequal arc speed on an ellipse.
+        let (sin, cos) = (angle - 0.10 * (2. * angle).sin()).sin_cos();
+        let k = self.stiffness * (0.035 + 0.965 * near * near * near);
+        Some((fed - 1.12 * r * sin, 0.76 * (outer - r * cos), k))
+    }
 }
 
 type Own = ([f32; 3], [f32; 6]);
@@ -194,6 +247,7 @@ impl Cloth {
             left: false,
             local: false,
             half: false,
+            roll: None,
         };
         let mut hint = 0;
         for v in 0..n {
@@ -264,9 +318,9 @@ impl Cloth {
         &mut self,
         (weave, limb): (&Weave, &Limb),
         (centre, patch): (P, Option<[u32; 3]>),
-        (reach, holds, thick): (f32, f32, f32),
+        (reach, holds, knit): (f32, f32, &Knit),
         most: f32,
-        local: Option<(f32, f32)>,
+        mode: Grip,
     ) -> bool {
         if !centre.iter().all(|x| x.is_finite()) {
             return false;
@@ -274,7 +328,7 @@ impl Cloth {
         let Some(mut pinch) = Pinch::new(
             (&weave.worn, &self.at, &self.held),
             centre,
-            (reach, holds, thick),
+            (reach, holds, knit.thick),
             limb,
             patch.map(|of| (&weave.near, of)),
         ) else {
@@ -282,16 +336,23 @@ impl Cloth {
         };
         // A fingertip can hold a few strands at the opening without
         // prescribing the position of every point around it.
+        if matches!(mode, Grip::Roll) && !pinch.hooks {
+            return false;
+        }
+        self.roll = matches!(mode, Grip::Roll).then(|| Roll::new(limb.over(centre, 0).normal, holds, knit));
         self.half = false;
-        self.local = local.is_some();
-        if let Some((grip, slip)) = local {
-            pinch.friction(grip, slip);
+        if self.roll.is_some() {
+            pinch.start_roll();
+            self.left = false;
+        }
+        self.local = matches!(mode, Grip::Local);
+        if self.local {
+            pinch.friction(knit.grip, knit.slip);
             pinch.hooks = false;
         }
-        // A local hold disturbs only its immediate neighbors. Wake-up
-        // then follows the contact and tension graph. Preserve the preload
-        // of a slider-linked hold by starting the whole garment together.
-        if self.local {
+        // The moving roll front wakes new rows as it reaches them.
+        // Only a slider-linked gather needs the whole preload at once.
+        if self.local || self.roll.is_some() {
             pinch.points().for_each(|v| {
                 self.still[v] = 0;
                 for &near in weave.near.at(v) {
@@ -337,6 +398,18 @@ impl Cloth {
         self.rested = 0.0;
         pinch.points().for_each(|v| self.still[v] = 0);
         if pinch.hooks {
+            if self.roll.is_some() {
+                if self.hand <= HOME {
+                    self.left = false;
+                    self.roll = None;
+                    self.hand = 0.;
+                }
+                for (v, s) in self.still.iter_mut().enumerate() {
+                    if self.down[v] - self.sweep[v][0] <= self.hand {
+                        *s = 0;
+                    }
+                }
+            }
             return Some(self.hand);
         }
         let held: Vec<usize> = (0..self.at.len()).filter(|&v| self.held[v]).collect();
@@ -362,7 +435,7 @@ impl Cloth {
         effort: Effort,
         fixed: bool,
     ) -> f32 {
-        let by = self.pinch.as_mut().map_or([0.0; 3], Pinch::going);
+        let by = self.pinch.as_mut().map_or([0.0; 3], |p| p.going(effort.steps));
         let travel = match &self.pinch {
             Some(pinch) if pinch.hooks => (self.hooked + pinch.travel(limb, by)).clamp(0.0, self.reach.max(0.0)),
             Some(_) => self.hand,
@@ -404,7 +477,12 @@ impl Cloth {
         self.rested = if travel == was { (self.rested + rest).min(SET) } else { 0.0 };
         if travel != was {
             for v in 0..self.at.len() {
-                if self.held[v] || travel > was && self.along[v] < self.swept(v, travel) + knit.thick {
+                let wake = if self.roll.is_some() {
+                    self.down[v] - self.sweep[v][0] <= travel.max(was) + knit.thick
+                } else {
+                    travel > was && self.along[v] < self.swept(v, travel) + knit.thick
+                };
+                if self.held[v] || wake {
                     self.still[v] = 0;
                 }
             }
@@ -456,7 +534,7 @@ impl Cloth {
             false => self.layers.find(weave, &self.at, (knit.thick + LOOK, knit.thick + MEETS), &self.awake),
         }
         self.before.copy_from_slice(&self.at);
-        let hand = self.hand_holds();
+        let hand = self.hand_holds() && self.roll.is_none();
         for v in (0..n).filter(|&v| self.awake[v]) {
             let on = limb.over(self.at[v], self.ring[v]);
             let rub = match ((self.held[v] && hand) || self.homing(), norm(self.speed[v]) > 0.002) {
@@ -467,13 +545,31 @@ impl Cloth {
             let floor = self.fit[v] * (1.0 - (on.down - self.down[v]).abs() / FITTED).max(0.0);
             self.ring[v] = on.ring;
             let down = on.down - dot(on.way, self.at[v]);
+            let mut target = if hand { self.swept(v, self.hand) - down } else { 0. };
+            let (mut lift, mut curl) = (0., 0.);
+            if let Some(roll) = self.roll.filter(|_| !self.left) {
+                let edge = self.sweep[v][0];
+                let depth = (self.down[v] - edge).max(0.);
+                let (along, height, k) = roll.guide(self.hand, depth, on.normal).unwrap_or((depth, 0., 0.));
+                target = edge + along - down;
+                lift = height - on.out + dot(on.normal, self.at[v]);
+                curl = k;
+                if let Some(p) = &mut self.pinch {
+                    if let Some(j) = p.of(v) {
+                        let shift = add(scale(on.way, edge + along - on.down), scale(on.normal, height - on.out));
+                        p.turn(j, add(self.at[v], shift));
+                    }
+                }
+            }
             self.skin[v] = Skin {
                 normal: on.normal,
                 out: on.out - dot(on.normal, self.at[v]),
                 way: on.way,
                 down,
                 heavy: weave.mass[v].max(1e-9) / (h * h),
-                target: if hand { self.swept(v, self.hand) - down } else { 0. },
+                target,
+                lift,
+                curl,
                 floor,
                 rub,
             };
@@ -623,6 +719,12 @@ impl Cloth {
             own.0 = add(own.0, by);
             for at in [0, 3, 5] {
                 own.1[at] += stiff;
+            }
+        } else if self.roll.is_some() {
+            if on.curl > 0. {
+                pushed(&mut own, on.way, on.curl * (on.target - dot(on.way, x)), on.curl);
+                let pressure = 0.36 * on.curl;
+                pushed(&mut own, on.normal, pressure * (on.lift - dot(on.normal, x)), pressure);
             }
         } else if self.hand_holds() {
             let short = on.target - dot(on.way, x);

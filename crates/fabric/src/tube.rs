@@ -9,7 +9,7 @@ use union_find::UnionFind;
 
 use crate::knit::Knit;
 use crate::limb::{Limb, Over, P};
-use crate::solver::{Cloth, Effort, Hand};
+use crate::solver::{Cloth, Effort, Grip, Hand};
 use crate::weave::Weave;
 
 // A garment's piece goes round its limb where it is seen at this many of so many angles; a bow or a charm is not.
@@ -421,17 +421,23 @@ impl Garment {
     /// Fingers taking the fabric round its own point `place` with a press of `force` newtons, `reach` metres about it:
     /// they hold twice what the knit's friction on skin gives of that press. Whether they took any.
     pub fn pinch(&mut self, place: usize, force: f32, reach: f32) -> bool {
-        self.take(place, force, reach, false)
+        self.take(place, force, reach, Grip::Gather)
     }
 
     /// Pinch only a fingertip-sized patch, even at the opening. The rest of the
     /// cuff follows through knit tension and contact. After release the reported
     /// travel is the mean edge position. Keep that value to leave the edge free.
     pub fn pinch_local(&mut self, place: usize, force: f32, reach: f32) -> bool {
-        self.take(place, force, reach, true)
+        self.take(place, force, reach, Grip::Local)
     }
 
-    fn take(&mut self, place: usize, force: f32, reach: f32, local: bool) -> bool {
+    /// Guide the opening into an outward roll. The grip must reach the rim.
+    /// Drag down the limb to wind, or back up to unwind.
+    pub fn roll_cuff(&mut self, place: usize, force: f32, reach: f32) -> bool {
+        self.take(place, force, reach, Grip::Roll)
+    }
+
+    fn take(&mut self, place: usize, force: f32, reach: f32, mode: Grip) -> bool {
         if !reach.is_finite() || !force.is_finite() || reach <= 0. || force <= 0. {
             return false;
         }
@@ -441,13 +447,13 @@ impl Garment {
         let taken = self.cloth.pinch(
             (&self.weave, &self.limb),
             (centre, (!self.splits().is_empty()).then_some(one.of)),
-            (reach, holds, self.knit.thick),
+            (reach, holds, &self.knit),
             self.reach,
-            local.then_some((self.knit.grip, self.knit.slip)),
+            mode,
         );
         if taken {
             if let Some(history) = &mut self.fracture {
-                history.begin(&self.weave, &self.cloth, one, local);
+                history.begin(&self.weave, &self.cloth, one, matches!(mode, Grip::Local));
             }
         }
         taken
@@ -589,3 +595,89 @@ fn sparse_mapping_matches_a_fresh_projection_including_after_reset() {
 #[cfg(test)]
 #[path = "fracture_tests.rs"]
 mod fracture_tests;
+
+#[test]
+fn guided_roll_turns_the_rim_outwards_and_settles() {
+    use crate::tests::{limb, tube, AROUND};
+    let (places, triangles) = tube(AROUND);
+    for grain in [Grain { round: 32, row: 0.009 }, FOLDS] {
+        let mut g =
+            Garment::new(&places, &triangles, limb(&places, &triangles), crate::LACE, grain, [0., 0., -1.]).unwrap();
+        assert!(g.enable_fracture(Default::default()));
+        assert!(!g.roll_cuff(8 * AROUND as usize, 15., 0.015));
+        assert!(g.roll_cuff(0, 15., 0.015));
+        let profile = |g: &Garment| {
+            g.cloth
+                .at()
+                .chunks_exact(grain.round)
+                .take((0.115 / grain.row) as usize)
+                .map(|row| g.limb.over(row[0], 0))
+                .collect::<Vec<_>>()
+        };
+        for i in 0..90 {
+            g.drag([0., 0., -0.00135]);
+            g.tick(0.);
+            if i == 19 {
+                let raised = profile(&g);
+                // The original edge has turned over the next two rows.
+                assert!(raised[0].out > 0.003);
+                assert!(raised[0].down > raised[2].down + 0.006);
+            }
+        }
+        let held = profile(&g);
+        // Trace the material along a single wale through two turns.
+        let peaks = held.windows(3).filter(|r| r[1].down > r[0].down && r[1].down > r[2].down).count();
+        assert!(peaks >= 2 && g.contacts() > 0);
+        assert!(g.strain() < 0.85);
+        let mut back = g.clone();
+        let travel = g.let_go().unwrap();
+        for _ in 0..210 {
+            g.tick(travel);
+        }
+        let released = profile(&g);
+        assert_eq!(g.moving(), 0);
+        assert!(released[0].down > 0.08 && released[0].out < held[0].out);
+        assert!(released.windows(2).any(|p| p[0].down > p[1].down + 0.002));
+        assert!(g.splits().is_empty());
+        for _ in 0..90 {
+            back.drag([0., 0., 0.00135]);
+            back.tick(0.);
+        }
+        assert!(profile(&back)[0].down.abs() < 0.003);
+        let travel = back.let_go().unwrap();
+        assert_eq!(travel, 0.);
+        for _ in 0..210 {
+            back.tick(travel);
+        }
+        assert_eq!(back.cloth.at(), back.weave.worn);
+    }
+}
+
+#[test]
+fn the_turn_starts_at_the_hand_and_builds_a_smaller_ridge_in_sheer_knit() {
+    use crate::tests::{limb, tube, AROUND};
+    let (places, triangles) = tube(AROUND);
+    let measure = |knit| {
+        let mut g = Garment::new(&places, &triangles, limb(&places, &triangles), knit, FOLDS, [0., 0., -1.]).unwrap();
+        assert!(g.roll_cuff(0, 15., 0.015));
+        let height = |g: &Garment| {
+            g.cloth.at().chunks_exact(FOLDS.round).take(19).map(|row| g.limb.over(row[0], 0).out).fold(0., f32::max)
+        };
+        let mut first = 0.;
+        for tick in 1..=90 {
+            g.drag([0., 0., -0.00135]);
+            g.tick(0.);
+            if tick == 16 {
+                let edge = |i| g.limb.over(g.cloth.at()[i], 0).down;
+                assert!(edge(0) > edge(FOLDS.round / 2) + 0.004);
+            }
+            if tick == 30 {
+                first = height(&g);
+            }
+        }
+        let last = height(&g);
+        assert!(last > first);
+        last
+    };
+    assert!(measure(crate::SHEER) < measure(crate::LACE));
+}

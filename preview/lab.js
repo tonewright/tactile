@@ -24,8 +24,8 @@ async function start(){
     pin.style.display="block";pin.style.left=(canvas.clientWidth/2+points[3*i]*scale)+"px";
     pin.style.top=(canvas.clientHeight/2-(points[3*i+2]+.12)*scale)+"px";
   }
-  function grab(i,by=null){
-    physics.grab(0,i,+$("force").value/10,false,by);
+  function grab(i,by=null,roll=false){
+    physics.grab(0,i,+$("force").value/10,false,by,null,roll);
     last=i;held=true;marker(i);$("state").textContent="Pinched";return true;
   }
   function release(){
@@ -46,7 +46,7 @@ async function start(){
     if(pointer!==null||e.button!==0)return;
     if(demo)release();
     const i=pick(e);
-    if(i<0||!grab(i))return;
+    if(i<0||!grab(i,null,e.altKey))return;
     pointer={id:e.pointerId,x:e.clientX,y:e.clientY};
     canvas.setPointerCapture(e.pointerId);
   };
@@ -64,7 +64,7 @@ async function start(){
   window.onblur=release;
   function sample(edge){
     reset();
-    demo=grab(edge?n/4:n*((rows-1)/2)+1,edge?[0,0,-.000875]:[.000575,0,0]);
+    demo=grab(edge?n/4:n*((rows-1)/2)+1,edge?[0,0,-.000875]:[.000575,0,0],edge);
   }
   controls(sample,reset,reset,value=>{heat=value;show();});
   function tick(){

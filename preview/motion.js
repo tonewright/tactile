@@ -33,7 +33,7 @@ function motionWorker(){
         release();
         const hit=m.index===index?m:m.mate;
         if(hit?.index!==index)return;
-        if(!(m.local?sim.pinch_local:sim.grab)(hit.vertex,m.force))return;
+        if(!(m.local?sim.pinch_local:m.roll?sim.roll_cuff:sim.grab)(hit.vertex,m.force))return;
         first=true;
         held={by:hit.by,frame:0};
       }else if(m.drag&&held){
@@ -238,8 +238,8 @@ function motion(module,inputs,tick,receive){
     reset(refit,profile=0,rip=false){
       send({reset:true,refit:!epoch||!!refit,epoch:++epoch,profile,rip,fine:+$("fine").checked,grip:+$("friction").value});
     },
-    grab(index,vertex,force,local,by,mate){
-      send({grab:true,serial:++serial,index,vertex,force,local,by,mate});
+    grab(index,vertex,force,local,by,mate,roll){
+      send({grab:true,serial:++serial,index,vertex,force,local,by,mate,roll});
     },
     drag(...drag){send({drag});},
     release(){send({release:true});},

@@ -114,3 +114,36 @@ Grid pitch limits the smallest crack. The embedded surface needs enough vertices
 The fitted lab removes triangles bridging the lips and rounds their exposed edges. It adds
 decorative yarn ends and ladder marks independently. Openings can narrow under relaxation.
 The current model has no individual yarn forces, arbitrary crack paths, or saved fracture state.
+
+## Rolling an opening
+
+A gather keeps the trim facing out and piles folds below it. A roll turns the trim over and
+buries it. Keep both controls. For a roll, guide the active rows around a moving tangent,
+using material distance along each column to place successive layers. A bending length under
+hoop tension sets the inner radius within the limits of the sample grids. The squared outer
+radius grows with thickness times fed length. The guide is strongest near the hand and the
+far side starts later. Feed up to 4 mm per substep, carrying excess drag while held.
+Releasing removes the guide and wakes the turned layers for friction, contact and elastic
+recovery. The solver moves the actual mesh. The renderer follows it.
+
+### Visual checks
+
+Compare the rolled edge at the middle of the visible leg with the width of the leg directly
+below it. This rough image ratio helps compare photos at different scales.
+
+* [Delp's sequence](https://delpstockings.com/collections/garters/products/roll-garters)
+  shows the ribbing disappearing as the edge turns outward around an elastic garter. The blue
+  ridge grows from roughly a tenth of the leg width to about a fifth below the knee. The
+  finished edge sits obliquely with little bunching below.
+* [SiSi Attitude 20 denier](https://modamerceria.com/gb/knee-highs-and-socks/1977-attitude-20den-elegant-and-comfortable-sheer-socks-with-roll-top-and-sandal-toe.html)
+  shows a very narrow curl on a raw sheer edge. This is a useful check on the direction of
+  material response. It has much less fabric in the curl than a fully rolled lace welt.
+* In the fitted Fine lace replay at cuff zoom, the central band grows from roughly 25 pixels
+  on a 230 pixel leg to 36 on 200 while held. It spreads to about 42 on 200 at rest.
+  In the synthetic Fine tube test, peak lift above the limb at the grip grows from 7.4 to
+  11.0 mm for sheer and 8.8 to 14.1 mm for lace between ticks 30 and 90 of the same pull.
+
+These are qualitative checks. The specimens differ in construction, camera angle and travel.
+The photos do not establish timing or forces. The turn is assisted and can look too regular.
+The model has no separate elastic garter or yielding skin, and grid contact can miss thin layers.
+A calibrated test would track marked rows on the same stocking through pull and release.

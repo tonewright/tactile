@@ -16,9 +16,10 @@ fn percentiles(samples: &mut [Duration]) -> String {
 }
 fn main() {
     let serial = std::env::args_os().skip(1).any(|s| s == "--serial");
+    let gather = std::env::args_os().skip(1).any(|s| s == "--gather");
     let files: Vec<_> = std::env::args_os()
         .skip(1)
-        .filter(|s| s != "--serial")
+        .filter(|s| s != "--serial" && s != "--gather")
         .map(|p| {
             std::fs::read(p)
                 .unwrap()
@@ -97,6 +98,7 @@ fn main() {
                         for (piece, &(edge, front, sign)) in anchors.iter().enumerate() {
                             let action = match t {
                                 0 => Action::Repair,
+                                1 if roll && !gather => Action::Roll { vertex: edge, newtons: 15., reach: PINCH_REACH },
                                 1 => Action::Grab {
                                     vertex: if roll { edge } else { front },
                                     newtons: if roll { 15. } else { 25. },

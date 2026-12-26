@@ -348,7 +348,7 @@ async function start(){
       const mirrored=locate(-p[i],p[i+2],other);
       mate={index:parts.indexOf(other),vertex:mirrored.i,by:[-by[0],by[1],by[2]]};
     }
-    physics.grab(parts.indexOf(hit.part),hit.i,force/10,!roll,by,mate);
+    physics.grab(parts.indexOf(hit.part),hit.i,force/10,!roll,by,mate,roll);
     demo=by;
     $("slip").textContent="0 mm";
     held={...hit,mate,prior:hit.part.splits};marker();$("state").textContent="Pinched";
@@ -373,7 +373,7 @@ async function start(){
         // Near a hole the closest projected point can be on the other
         // bank or on the back of the leg. Use the actual surviving face.
         const hit=parts.some(p=>p.splits)?tearHit(parts,x,z,view[0]):locate(x,z);
-        grab(hit);
+        grab(hit,e.altKey);
         if(!held)return;
       }
     }

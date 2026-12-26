@@ -108,12 +108,13 @@ if (process.argv[3]) {
     const ptr = s.positions();
     return Buffer.from(s.memory.buffer, ptr, 12 * s.rows() * s.around());
   };
-  for (const fine of [0, 1]) for (const roll of [false, true]) {
+  for (const fine of [0, 1]) for (const mode of ["patch","gather","roll"]) {
+    const roll=mode!=="patch";
     for (const s of [sim, scalar]) {
       s.reset(fine, 1);
       assert.equal(s.breakable(), 1);
       const mid = Math.floor(s.rows() / 2) * s.around();
-      assert.equal(roll ? s.grab(0, 1.5) : s.pinch_local(mid, 3.5), 1);
+      assert.equal(roll ? (mode==="roll"?s.roll_cuff:s.grab)(0, 1.5) : s.pinch_local(mid, 3.5), 1);
     }
     let contacts = 0;
     for (let frame = 0; frame < 175; frame++) {
@@ -127,7 +128,7 @@ if (process.argv[3]) {
       assert.equal(sim.slip(), scalar.slip());
       assert.equal(sim.split_count(), scalar.split_count());
       for (let i = 0; i < sim.split_count(); i++) assert.equal(sim.opening(i), scalar.opening(i));
-      assert.ok(bytes(sim).equals(bytes(scalar)), `position mismatch at frame ${frame}, fine=${fine}, roll=${roll}`);
+      assert.ok(bytes(sim).equals(bytes(scalar)), `position mismatch at frame ${frame}, fine=${fine}, mode=${mode}`);
     }
     if (roll) assert.ok(contacts > 0, "exercise contact between folds");
     else assert.ok(sim.split_count() > 0, "exercise physical fracture");

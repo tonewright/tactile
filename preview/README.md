@@ -80,9 +80,13 @@ these contiguous little-endian arrays in order.
 4. One unsigned 32-bit simulation vertex per render vertex. UV splits share the same displacement.
    Use 0xffffffff for fixed trim. A triangle containing 0xfffffffe is visible only on the support.
 
-The fitted pair uses `Garment::pinch_local` on pointer down. **Cuff pinch** lets the rest of the
-opening respond through knit tension. **Cuff roll** deliberately sweeps the entire opening using
-`Garment::pinch`. Use **Zoom cuff** to inspect the gather. The fitted view estimates opacity from
+The fitted pair uses `Garment::pinch_local` for ordinary drags. **Cuff pinch** lets the rest of the
+opening respond through knit tension. **Cuff roll** uses `Garment::roll_cuff`. Use **Zoom cuff** and
+watch the top trim turn under the next layer. To try it by hand, hold Alt as you grab the top rim,
+drag down, then reverse before letting go to unwind. Release to see the layers settle. The portable
+sleeve supports the same gesture. See the [photo comparison](../DECISIONS.md#rolling-an-opening).
+
+The fitted view estimates opacity from
 coverage, area change and viewing angle. Overlaps accumulate attenuation before shading the nearest
 surface. This approximates the inner layers with a darker thread color. Fine mode adds filtered shadows
 from a single light. Each style can select a mechanical preset via `knit` (stocking, lace, sheer or fishnet).
