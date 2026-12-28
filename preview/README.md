@@ -1,5 +1,9 @@
 # Knit Studio
 
+[Download the fitted demo](https://github.com/tonewright/tactile/releases/download/v0.1.0/Knit-Studio.html)
+or get the [web bundle and checksums](https://github.com/tonewright/tactile/releases/tag/v0.1.0).
+The default source build generates a sleeve for testing without any external models.
+
 The offline lab uses the [Lumen v0.13.0 tokens](https://github.com/tonewright/lumen/blob/v0.13.0/styles/tokens.css).
 The [pinned tokens](lumen.css) and [control styles](lumen) are embedded directly. Native HTML inputs handle keyboard interaction without a runtime dependency on React.
 When updating Lumen, copy the tagged CSS unchanged and check the sleeve, material selector and cuff controls.
@@ -21,7 +25,7 @@ The measured tick rate updates during motion.
 ## Fitted specimens
 
 This optional mode takes your own trusted data. Keep inputs in the ignored local folder.
-The output HTML includes the supplied geometry and textures. Keep it private too.
+The output contains the supplied geometry and materials. Share it only with permission to redistribute them.
 The build remaps local Rust source paths in both the scalar and SIMD modules.
 
 ```sh
@@ -127,7 +131,7 @@ from a single light. Each style can select a mechanical preset via `knit` (stock
 Changing style, grip or resolution resets the pair. Replaying a motion reuses its fitted geometry.
 Slip is cumulative travel under the finger weighted by the load at each contact. It can exceed net
 displacement if the hand changes direction. The browser decodes a set on selection, so a high-resolution set may
-briefly pause the view. The build embeds private PNGs in the output just as it embeds the mesh.
+briefly pause the view. The offline page embeds the maps. A web build loads them alongside the HTML.
 
 ## Frame measurements
 

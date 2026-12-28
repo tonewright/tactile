@@ -21,9 +21,9 @@ cargo deny --locked check
 Install [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) separately for the last check.
 The [workflow](.github/workflows/check.yml) also treats documentation warnings as errors.
 The public file check reads the Git index. Stage the files you intend to contribute first.
-Review the staged diff for identifying data and material you cannot redistribute. The check allows
-source files, the lab template and one reviewed image of the synthetic sleeve. It does not inspect
-the pixels of a replacement screenshot or scan past commits.
+Review the staged diff for identifying data and material you cannot redistribute. The index check
+accepts source, documentation and the HTML template. Keep binary assets in reviewed releases.
+Review past commits separately.
 
 ## Lab checks
 

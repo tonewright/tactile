@@ -24,9 +24,10 @@ from v0.13.0, copyright 2026 stringwright, GPL-3.0-or-later.
 
 ## Examples and images
 
-The sleeve in the [README](README.md) is a screenshot of the [offline lab](preview/README.md)
-running the [generated specimen](crates/lab/src/lib.rs). The fixture crate creates its rigs and
-surfaces in code. The comparison photographs linked from the [design notes](docs/DESIGN.md)
-remain on their respective sites. The fitted demo includes Tonewright's reconstructed leg surfaces, stocking designs and material
-maps. These assets accompany the demo separately from the library source. The build instructions
-use locally supplied meshes and materials.
+The [README](README.md) shows the fitted pair from the [Knit Studio release](https://github.com/tonewright/tactile/releases/tag/v0.1.0).
+The release includes Tonewright's reconstructed leg surfaces, stocking designs and material
+maps. These assets accompany the demo separately from the library source.
+
+The default [offline build](preview/README.md) creates its [sleeve](crates/lab/src/lib.rs) in code.
+The fixture crate also generates its own rigs and surfaces. The comparison photographs linked
+from the [design notes](docs/DESIGN.md) remain on their respective sites.

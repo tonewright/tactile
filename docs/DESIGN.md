@@ -150,7 +150,7 @@ shoulders within 45 mm. Apply it to the collision floor and grip targets on the 
 This local approximation does not simulate a volume of soft tissue. The currently loaded
 sector is tracked in material coordinates and can drift from skin contact under strong shear.
 
-The native worker publishes a pair of floats per sector alongside the pose. The knit lab
+The native worker publishes a pair of floats per sector alongside the pose. Knit Studio
 recycles the transfer buffers, bakes support coordinates at fit time and samples the same
 profile in its vertex shader. Fine sends 384 extra bytes per active rolled piece and Light
 sends 256. A rigid host can omit this path. No new solve thread or draw pass is needed.
