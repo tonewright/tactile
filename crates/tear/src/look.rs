@@ -12,6 +12,7 @@ const WOBBLE: f32 = 0.14;
 const TEARDROP: f32 = 0.22;
 const A_PAIR_FROM: f32 = 14.0;
 const PAIRED: f32 = 0.6;
+const PAIR_SPACING: f32 = 1.12;
 const CAUGHT: f32 = 0.45;
 const SECOND: (f32, f32) = (0.45, 0.4);
 const CONTRAST: f32 = 2.6;
@@ -79,14 +80,14 @@ impl Break {
     }
 
     pub(crate) fn below(&self) -> f32 {
-        let pair = if self.ovals().1.is_some() { self.hole * 1.12 } else { 0.0 };
+        let pair = if self.ovals().1.is_some() { self.hole * PAIR_SPACING } else { 0.0 };
         pair + self.above()
     }
 
     fn ovals(&self) -> (Oval, Option<Oval>) {
         let second = (self.hole >= A_PAIR_FROM && drawn(self.seed, 1) > PAIRED).then(|| Oval {
             across: (drawn(self.seed, 2) - 0.5) * self.hole * 0.3,
-            along: -self.hole * 1.12,
+            along: -self.hole * PAIR_SPACING,
             half: self.hole / 2.0 * (SECOND.0 + SECOND.1 * drawn(self.seed, 3)),
         });
         (Oval { across: 0.0, along: 0.0, half: self.hole / 2.0 }, second)
@@ -100,6 +101,7 @@ impl Break {
         let rows = |shift: f32| if self.rungs > 0.0 { along / self.rungs + shift } else { 0.0 };
         let mut texel = Texel {
             outside: REACH,
+            // Mix local stitch jitter with slower row drift. Noise scales are in mm.
             row: rows(0.9 * noise(across / 5.0, along / 9.0 + from) + 0.8 * noise(across / 14.0 + from, along / 40.0)),
             open: if reach > 0.0 { self.bundled(across, along, run, seed) } else { 0.0 },
             grown: run.min(1.0),
@@ -121,12 +123,14 @@ impl Break {
     }
 
     fn bundled(&self, across: f32, along: f32, run: f32, seed: f32) -> f32 {
+        // The ladder wanders over roughly 83 mm, its edges over 20 mm.
         let x = across + (noise(along * 0.012 + seed, seed * 1.7) - 0.5) * self.width * DRIFT * (2.0 * run).min(1.0);
         let half = self.width / 2.0 * (1.0 - NARROWS * run);
         let edge = 1.0 - step(0.55, 1.02, x.abs() / half.max(0.1) + (noise(along * 0.05, seed + 9.0) - 0.5) * 0.25);
         if edge <= 0.0 {
             return 0.0;
         }
+        // Long, narrow noise bands group vertical strands into uneven bundles.
         let wales = 0.34 * noise(x / 1.7 + seed * 13.0, along / 70.0 + seed)
             + 0.30 * noise(x / 3.6 + seed * 7.0, along / 120.0 + seed * 3.0)
             + 0.22 * noise(x / 9.0 + seed * 5.0, along / 160.0)
@@ -134,6 +138,7 @@ impl Break {
         let wales = ((wales - 0.5) * CONTRAST + 0.5).clamp(0.0, 1.0);
         let stops = 0.86 * run.min(1.3).powf(0.7);
         let open = step(-0.12, 0.30, wales * (0.35 + 0.65 * edge) - stops) * edge.sqrt();
+        // Shorter variations break up the exposed yarn ends.
         let frayed =
             0.50 + 0.34 * noise(x / 2.3 + seed * 3.0, along / 22.0) + 0.16 * noise(x / 6.0, along / 3.1 + seed);
         (open * frayed).min(0.94)

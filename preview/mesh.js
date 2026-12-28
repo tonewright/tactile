@@ -1,3 +1,6 @@
+// Support-only vertices and fixed trim occupy the last two u32 indices.
+const SUPPORT_BINDING=0xfffffffe;
+
 // Keep face offsets in draw order. The renderer needs a list per UV vertex,
 // while fracture needs a list per simulation input across all its UV islands.
 function faceIndex(indices,count,binding){
@@ -18,6 +21,7 @@ function faceIndex(indices,count,binding){
 
 // The worker and the initial static upload use the same normal and area calculation.
 function vertexStream(points,indices,coord){
+  const SPARSE_DIVISOR=8,MAX_UPLOAD_RANGES=12;
   const data=new Float32Array(points.length*3),baseArea=new Float32Array(points.length/3);
   const ranges=[];
   // A small pull changes the normals of its one-ring neighbors too.
@@ -25,7 +29,7 @@ function vertexStream(points,indices,coord){
   // full update. Face IDs stay stable when a split collapses triangles.
   const count=coord?points.length/3:0;
   const {first,incident}=coord?faceIndex(indices,count):{};
-  const affected=new Uint8Array(count),changed=new Uint32Array(Math.floor(count/8));
+  const affected=new Uint8Array(count),changed=new Uint32Array(Math.floor(count/SPARSE_DIVISOR));
   let full=true;
   function sparse(p){
     let n=0;
@@ -45,7 +49,7 @@ function vertexStream(points,indices,coord){
       }
     }
     // Merge nearby runs and bound driver calls even on scattered UVs.
-    const gap=Math.ceil(count/12);
+    const gap=Math.ceil(count/MAX_UPLOAD_RANGES);
     let from=-1,last=-1;
     for(let v=0;v<count;v++){
       if(!affected[v])continue;
@@ -191,13 +195,13 @@ function fittedStream(sim,{positions,rest,uv,visible,binding}){
     if(binding){
       for(let v=0;v<binding.length;v++){
         const i=binding[v];
-        if(i>=0xfffffffe)continue;
+        if(i>=SUPPORT_BINDING)continue;
         for(let k=0;k<3;k++)rendered[3*v+k]=rest[3*v+k]+(p.points[3*i+k]-positions[3*i+k]);
       }
     }
     if(rendered&&p.splits){
-      // Round only the exposed render edges. Use a separate pass so the
-      // result is independent of traversal order and never feeds the solve.
+      // Blend toward the neighbours to soften jagged cuts while preserving the opening.
+      // A separate pass keeps smoothing independent of traversal order.
       for(let i=0;i<rim.length;i++){
         const [a,b,c]=rim[i];
         for(let j=0;j<3;j++)smoothed[i*3+j]=.46*rendered[a+j]+.27*(rendered[b+j]+rendered[c+j]);

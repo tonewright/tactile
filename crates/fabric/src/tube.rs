@@ -15,6 +15,10 @@ use crate::weave::Weave;
 // A garment's piece goes round its limb where it is seen at this many of so many angles; a bow or a charm is not.
 const SEEN: u32 = 32;
 const ROUND: u32 = 24;
+const EDGE_SUBDIVISIONS: i32 = 8;
+const END_CLEARANCE_M: f32 = 0.005;
+const MIN_ROWS: usize = 4;
+const MIN_PARALLEL_VERTICES: usize = 1024;
 // Fabric moved off its place is laid this far over the skin, in metres, as a flat triangle over a round limb cuts under it.
 const LIFT: f32 = 0.0008;
 // How far a patch is rounded toward the planes of its corners, flat at nought (Boubekeur and Alexa, *Phong Tessellation*, 2008).
@@ -234,7 +238,7 @@ impl Garment {
     pub fn new(places: &[P], triangles: &[[u32; 3]], limb: Limb, knit: Knit, grain: Grain, down: P) -> Option<Garment> {
         if !knit.valid()
             || grain.round < 3
-            || grain.round > MAX_POINTS / 4
+            || grain.round > MAX_POINTS / MIN_ROWS
             || !grain.row.is_finite()
             || grain.row <= 0.
             || !places.iter().flatten().chain(&down).all(|x| x.is_finite())
@@ -262,14 +266,15 @@ impl Garment {
             for k in 0..3 {
                 let (a, b) = (&over[t[k] as usize], &over[t[(k + 1) % 3] as usize]);
                 let turns = b.turn - a.turn - (b.turn - a.turn).round();
-                for s in 0..=8 {
-                    let s = s as f32 / 8.0;
+                for s in 0..=EDGE_SUBDIVISIONS {
+                    let s = s as f32 / EDGE_SUBDIVISIONS as f32;
                     let at = ((a.turn + turns * s).rem_euclid(1.0) * grain.round as f32).round() as usize % grain.round;
                     edge[at] = edge[at].min(a.down + (b.down - a.down) * s);
                 }
             }
         }
         let known: Vec<f32> = edge.iter().copied().filter(|e| *e < f32::MAX).collect();
+        // Limit gap filling so a few samples cannot define most of the rim.
         if known.len() * 4 < grain.round * 3 {
             return None;
         }
@@ -279,8 +284,8 @@ impl Garment {
             .collect();
         let edge: Vec<f32> =
             (0..n).map(|k| (0.5 * edge[k] + 0.25 * (edge[(k + 1) % n] + edge[(k + n - 1) % n])).min(edge[k])).collect();
-        let end = limb.long() - 0.005;
-        let rows = ((end - edge.iter().sum::<f32>() / n as f32) / grain.row).ceil().max(4.0) as usize;
+        let end = limb.long() - END_CLEARANCE_M;
+        let rows = ((end - edge.iter().sum::<f32>() / n as f32) / grain.row).ceil().max(MIN_ROWS as f32) as usize;
         let reach = end - edge.iter().fold(0.0, |a: f32, b| a.max(*b)) - grain.row;
         if rows.checked_mul(n)? > MAX_POINTS || !reach.is_finite() || reach <= 0.0 {
             return None;
@@ -561,7 +566,7 @@ impl Garment {
             *lies = Lies { at: lifted((limb, weave, cloth), add(one.place(at, out, sewn), off), one), turn };
         };
         if parallel {
-            lain.par_iter_mut().zip(rides.par_iter()).with_min_len(1024).for_each(map);
+            lain.par_iter_mut().zip(rides.par_iter()).with_min_len(MIN_PARALLEL_VERTICES).for_each(map);
         } else {
             lain.iter_mut().zip(rides.iter()).for_each(map);
         }

@@ -24,6 +24,8 @@ const HOLD: f32 = 2.0e6;
 const CUFF: f32 = 0.03;
 const CUFF_SHARE: f32 = 0.4;
 const HAND: f32 = 400.0;
+const ROLL_NORMAL_STIFFNESS_RATIO: f32 = 0.36;
+const SLIP_SPEED_MPS: f32 = 0.002;
 const GRAVITY: f32 = 9.81;
 // What a knit's own rubbing and the air take of a point's speed, a share a second.
 const DRAG: f32 = 25.0;
@@ -515,7 +517,7 @@ impl Cloth {
         let hand = self.hand_holds() && self.roll.is_none();
         for v in (0..n).filter(|&v| self.awake[v]) {
             let on = limb.over(self.at[v], self.ring[v]);
-            let rub = match ((self.held[v] && hand) || self.homing(), norm(self.speed[v]) > 0.002) {
+            let rub = match ((self.held[v] && hand) || self.homing(), norm(self.speed[v]) > SLIP_SPEED_MPS) {
                 (true, _) => 0.0,
                 (_, false) => knit.grip,
                 (_, true) => knit.slip,
@@ -717,7 +719,7 @@ impl Cloth {
         } else if self.roll.is_some() {
             if on.curl > 0. {
                 pushed(&mut own, on.way, on.curl * (on.target - dot(on.way, x)), on.curl);
-                let pressure = 0.36 * on.curl;
+                let pressure = ROLL_NORMAL_STIFFNESS_RATIO * on.curl;
                 pushed(&mut own, on.normal, pressure * (on.lift - dot(on.normal, x)), pressure);
             }
         } else if self.hand_holds() {

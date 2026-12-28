@@ -6,6 +6,7 @@ pub const N: usize = 64;
 pub const ROWS: usize = 65;
 pub const LENGTH: f32 = 0.24;
 pub const RADIUS: f32 = 0.05;
+const LIGHT: Grain = Grain { round: 32, row: 0.009 };
 
 pub fn sleeve(fine: bool, grip: f32) -> Garment {
     let places: Vec<_> = (0..N * ROWS)
@@ -29,7 +30,7 @@ pub fn sleeve(fine: bool, grip: f32) -> Garment {
         })
         .collect();
     let limb = Limb::new(rings, triangles.iter().map(|t| t.map(|v| places[v as usize]))).unwrap();
-    let grain = if fine { tactile_fabric::FOLDS } else { Grain { round: 32, row: 0.009 } };
+    let grain = if fine { tactile_fabric::FOLDS } else { LIGHT };
     let mut knit = STOCKING;
     knit.grip *= grip;
     knit.slip *= grip;

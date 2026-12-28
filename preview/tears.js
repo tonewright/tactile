@@ -69,6 +69,8 @@ function tearHit(parts,x,z,angle){
 }
 
 function tearTools(parts,module,show){
+  const MIN_LADDER_GAP_M=.032,MAX_SNAG_STAGE=5,MM_PER_STAGE=16;
+  const FISHNET=3; // Material order in build.py and browser.rs.
   const count=$("damage"),canvas=document.querySelector("canvas");
   const hint=$("tip").textContent;
   let worker=null,epoch=0,enabled=false,failed=false,issued=0;
@@ -136,7 +138,7 @@ function tearTools(parts,module,show){
     if(first){
       cracks++;status();part.runs=[];
     }
-    if(part.runs.some(p=>Math.hypot(at[0]-p[0],at[1]-p[1],at[2]-p[2])<.032))return;
+    if(part.runs.some(p=>Math.hypot(at[0]-p[0],at[1]-p[1],at[2]-p[2])<MIN_LADDER_GAP_M))return;
     part.runs.push(at);
     prepare();
     if(failed)return;
@@ -148,8 +150,8 @@ function tearTools(parts,module,show){
   // Manual snags use discrete visual stages.
   function grow(event,mm){
     if(!event||failed||event.epoch!==epoch)return;
-    const target=Math.min(5,Math.floor(mm/16));
-    const fishnet=$("fabric").selectedIndex>=0&&bundle.fabrics[$("fabric").selectedIndex].knit===3;
+    const target=Math.min(MAX_SNAG_STAGE,Math.floor(mm/MM_PER_STAGE));
+    const fishnet=$("fabric").selectedIndex>=0&&bundle.fabrics[$("fabric").selectedIndex].knit===FISHNET;
     while(event.stage<target){
       const stage=++event.stage;
       const mark={at:event.at,seed:event.seed,hole:6+stage*5,up:21+stage*14,down:32+stage*21,rungs:fishnet?4:2.4};

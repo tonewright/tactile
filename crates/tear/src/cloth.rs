@@ -200,6 +200,7 @@ impl Cloth {
     }
 }
 
+// Keep the SplitMix64 sequence stable so a saved seed reproduces the same scatter.
 struct Draws(u64);
 
 impl Draws {

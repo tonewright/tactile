@@ -32,7 +32,7 @@ async function start(){
     pin.style.top=(canvas.clientHeight/2-(points[3*i+2]+.12)*scale)+"px";
   }
   function grab(i,by=null,roll=false){
-    physics.grab(0,i,+$("force").value/10,false,by,null,roll);
+    physics.grab(0,i,+$("force").value/PINCH_N,false,by,null,roll);
     last=i;held=true;marker(i);$("state").textContent="Pinched";return true;
   }
   function release(){
