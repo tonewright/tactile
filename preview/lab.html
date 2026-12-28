@@ -1,8 +1,10 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tactile · Knit lab</title><style>{{style.css}}</style></head>
+<title>Tactile · Knit Studio</title><style>{{lumen.css}}
+{{controls.css}}
+{{style.css}}</style></head>
 <body>
-<header><b><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M2 25Q5 -8 12 16T22 16T30 7M2 17Q7 -9 14 12T25 10T30 4"/></svg>Tactile</b><span>KNIT LAB &nbsp; / &nbsp; 01</span><em id="state">Starting</em></header>
+<header><b><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M2 25Q5 -8 12 16T22 16T30 7M2 17Q7 -9 14 12T25 10T30 4"/></svg>Tactile</b><span>KNIT STUDIO &nbsp; / &nbsp; 01</span><em id="state">Starting</em></header>
 <main>
 <section id="stage">
 <canvas aria-label="Interactive knit sleeve. Drag an edge or use the sample motions."></canvas>
@@ -28,5 +30,5 @@
 <button id="reset">↺ &nbsp; Reset sleeve</button>
 </aside>
 </main>
-<script>const binary="{{wasm}}";</script><script>{{runtime}}</script><script>{{render.js}}</script><script>{{lab.js}}</script>
+<script>const binary="{{wasm}}";</script><script>{{runtime}}</script><script>{{render.js}}</script><script>{{controls.js}}</script><script>{{lab.js}}</script>
 </body></html>

@@ -34,6 +34,7 @@ rustup target add wasm32-unknown-unknown --toolchain 1.95.0
 python preview/build.py --scalar
 python -c "import shutil; shutil.copyfile('target/Tactile.html', 'target/Tactile-scalar.html')"
 python preview/build.py
+python preview/check_trim.py
 node preview/check-surface.mjs
 node preview/check-worker.mjs
 node preview/check.mjs target/Tactile.html target/Tactile-scalar.html

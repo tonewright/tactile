@@ -17,7 +17,8 @@ function controls(sample,home,reset,view){
 // WebGL consumes material coordinates and current vertices. It never advances the solver.
 function renderer(canvas,n,rows,pair=false) {
   const gl=canvas.getContext("webgl2",{antialias:true,alpha:true});
-  if(!gl) throw Error("WebGL 2 is required");
+  if(!gl) throw Error("Knit Studio needs WebGL 2. Enable graphics acceleration or try another browser.");
+  const packed=pair&&typeof bundle!=="undefined"&&bundle?.packed;
   const program=gl.createProgram();
   function shader(kind,src) {
     const s=gl.createShader(kind);gl.shaderSource(s,"#version 300 es\nprecision highp float;\n"+src);
@@ -106,7 +107,7 @@ function renderer(canvas,n,rows,pair=false) {
       if(mode==5){pixel=vec4(.085,.062,.07,uv.x);return;}
       vec2 yarnLeft=torn?surviving():vec2(1.,0.);
       if(mode==4){
-        if(texture(coverageMap,uv.xy).a*yarnLeft.x<.45)discard;
+        if(texture(coverageMap,uv.xy).${packed?"b":"a"}*yarnLeft.x<.45)discard;
         pixel=vec4(0.);return;
       }
       vec3 n=normalize(norm);
@@ -119,12 +120,13 @@ function renderer(canvas,n,rows,pair=false) {
       if(mode<0){pixel=vec4(base*(1.-.22*occlusion()),1.);return;}
       if(torn && yarnLeft.x<.003)discard;
       if(mapped && mode!=1){
-        float opacity=texture(coverageMap,uv.xy).a*yarnLeft.x;
+        float opacity=texture(coverageMap,uv.xy).${packed?"b":"a"}*yarnLeft.x;
         opacity=mix(opacity,1.,.52*yarnLeft.y*yarnLeft.x);
         if(opacity<.003)discard;
         if(mode==3){pixel=vec4(0.);return;}
         float opticalPath=1./(max(.22,abs(n.y))*clamp(uv.z,.5,4.));
-        vec3 thread=texture(threadMap,uv.xy).rgb*(1.-.33*yarnLeft.y);
+        vec4 yarn=texture(threadMap,uv.xy);
+        vec3 thread=yarn.rgb*(1.-.33*yarnLeft.y);
         if(mode==2){
           // All layers contribute transmission. Divide optical depth between
           // this pass and the surface pass to preserve a single sheet's opacity.
@@ -139,7 +141,7 @@ function renderer(canvas,n,rows,pair=false) {
         float det=tx.x*ty.y-tx.y*ty.x;
         vec3 tangent=(dx*ty.y-dy*tx.y)*sign(det);
         vec3 bitangent=(dy*tx.x-dx*ty.x)*sign(det);
-        vec4 relief=texture(reliefMap,uv.xy);
+        vec4 relief=${packed?"vec4(texture(coverageMap,uv.xy).rg,0.,yarn.a)":"texture(reliefMap,uv.xy)"};
         vec2 bump=relief.rg*2.-1.;
         vec3 m=n;
         if(dot(tangent,tangent)>1e-20 && dot(bitangent,bitangent)>1e-20){

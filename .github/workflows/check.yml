@@ -57,6 +57,9 @@ jobs:
           python3 preview/build.py
           node --check preview/lab.js
           node --check preview/pair.js
+          node --check preview/pack.mjs
+          node --check preview/controls.js
+          python3 preview/check_trim.py
           node preview/check-surface.mjs
           node preview/check-worker.mjs
           node --check preview/motion.js

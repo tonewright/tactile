@@ -72,3 +72,16 @@ for (const part of [a,b]) {
 compare();
 points[0] += .2;
 compare();
+
+// A radial offset would move this horizontal sole sideways and expose the skin.
+// Reversing the mesh must also reverse the sampled normal used for the inset.
+for (const reversed of [false,true]) {
+  const foot = new Float32Array([0,0,0, 1,0,0, 0,1,0, 0,0,.05, 0,1,.05, 0,0,.1]);
+  const skin = foot.slice();
+  for(let i=0;i<skin.length;i+=3) skin[i]+=.001;
+  const faces=[0,1,2, 0,2,3, 3,2,4, 3,4,5];
+  lab.insetTrim(foot,reversed?faces.reverse():faces,skin,.1);
+  assert.ok(Math.abs(skin[5]-.00085)<1e-8);
+  assert.equal(skin[3],foot[3]);
+  assert.ok(Math.abs(skin[15]-.001)<1e-8);
+}

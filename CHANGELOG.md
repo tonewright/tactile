@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0
 
 - Fit a tubular mesh to a limb from skin weights and sample the opening and cross sections.
 - Drive bone bands or simulate a detailed knit with sliding grips, self-contact and sleeping.
@@ -9,4 +9,6 @@
   and runs separately on a rest surface.
 - Advance at 120 Hz on a bounded native worker or in the offline WebAssembly lab. Compare scalar
   and SIMD builds on a generated sleeve.
+- Use Lumen controls in Knit Studio, join fixed ankle trim and inset the sole support. Optionally
+  pack fitted materials losslessly and load each style on demand in a web build.
 - Build from public dependencies with the pinned Rust toolchain.

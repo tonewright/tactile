@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/tonewright/tactile/actions/workflows/check.yml"><img src="https://github.com/tonewright/tactile/actions/workflows/check.yml/badge.svg?branch=main&amp;event=push" alt="Check Tactile"></a>
   <a href="Cargo.toml"><img src="https://img.shields.io/badge/Rust-1.95%2B-19705f?labelColor=161920" alt="Rust 1.95 or later"></a>
-  <a href="preview/README.md"><img src="https://img.shields.io/badge/Knit%20lab-WebAssembly-19705f?labelColor=161920" alt="WebAssembly knit lab"></a>
+  <a href="preview/README.md"><img src="https://img.shields.io/badge/Knit%20Studio-WebAssembly-19705f?labelColor=161920" alt="WebAssembly knit lab"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0--or--later-19705f?labelColor=161920" alt="GPL-3.0-or-later"></a>
 </p>
 
@@ -25,11 +25,19 @@ and a hard pull can split the knit.
 The library takes geometry and motion as numbers. Your application handles picking, drawing and storage.
 The current solver supports tubes with an opening. Material presets and the pressure response are experimental.
 
-[![Knit lab showing a local cuff roll on the generated sleeve](docs/knit-lab.png)](preview/README.md)
+[![Knit Studio with the fitted lace stockings](https://github.com/tonewright/tactile/releases/download/v0.1.0/stockings.png)](https://github.com/tonewright/tactile/releases/tag/v0.1.0)
 
 ## Try it
 
-With Rust installed through rustup, Python 3 and Git, build the [knit lab](preview/README.md) from the
+[Download Knit Studio](https://github.com/tonewright/tactile/releases/download/v0.1.0/Knit-Studio.html)
+and open the saved HTML in a WebGL 2 browser. The demo runs offline with three stocking styles.
+Try **Cuff roll**, then enable **Both legs** and **Fine simulation** and try **Hard pull**.
+Use **Reset pair** to start again. The [release](https://github.com/tonewright/tactile/releases/tag/v0.1.0)
+also includes a web build that loads the selected material on demand.
+
+### Build the synthetic sleeve
+
+With Rust installed through rustup, Python 3 and Git, build the [Knit Studio](preview/README.md) from the
 repository root. The lab generates its own sleeve.
 
 ```sh
@@ -48,7 +56,7 @@ use the same revision for every Tactile dependency and commit your application's
 
 ```toml
 [dependencies]
-tactile-fabric = { git = "https://github.com/tonewright/tactile", branch = "main" }
+tactile-fabric = { git = "https://github.com/tonewright/tactile", tag = "v0.1.0" }
 ```
 
 ## Grab a patch
