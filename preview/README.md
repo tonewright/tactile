@@ -1,4 +1,8 @@
-# Knit lab
+# Knit Studio
+
+The offline lab uses the [Lumen v0.13.0 tokens](https://github.com/tonewright/lumen/blob/v0.13.0/styles/tokens.css).
+[The pinned stylesheet](lumen.css) is embedded directly so opening the file needs no font or UI service.
+When updating Lumen, copy the tagged CSS unchanged and check the sleeve, material selector and cuff controls.
 
 `python preview/build.py` embeds the release Wasm module and WebGL 2 view in one HTML file.
 The default build uses SIMD. Pass `--scalar` for the reference build. To compare them, save the

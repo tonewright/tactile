@@ -64,7 +64,7 @@ if any(prefix.encode("utf-8") in wasm for prefix in prefixes):
 html = (here / "lab.html").read_text(encoding="utf-8")
 runtime = ["motion.js"] + (["mesh.js"] if parts else [])
 html = html.replace("{{runtime}}", "\n".join((here / script).read_text(encoding="utf-8") for script in runtime))
-for name in ("style.css", "lab.js", "render.js"):
+for name in ("lumen.css", "style.css", "lab.js", "render.js"):
     source = "pair.js" if parts and name == "lab.js" else name
     html = html.replace("{{" + name + "}}", (here / source).read_text(encoding="utf-8"))
 if parts:
