@@ -185,6 +185,7 @@ impl Weave {
                 let [_, b, c] = flat;
                 wide += 0.5 * (b[0] * c[1] - b[1] * c[0]).abs();
             }
+            // Skip sliver triangles whose cotangent weights would dominate bending.
             if of[2] == of[3] || k.iter().any(|k| k.abs() > 40.0) {
                 continue;
             }

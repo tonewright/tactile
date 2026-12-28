@@ -8,6 +8,8 @@ use contour_math::single::{add, cross, dot, norm, scale, sub};
 pub(crate) type P = [f32; 3];
 
 const ROUND: usize = 64;
+const SAMPLE_SPACING_M: f32 = 0.0015;
+const MAX_SUBDIVISIONS: usize = 32;
 
 /// The skin round a limb at one place along it: how far out of `centre` it is at angles evenly round, the first half a
 /// side from `across[0]` toward `across[1]`.
@@ -76,7 +78,7 @@ impl Limb {
         let mut hint = 0;
         for t in worn {
             let long = (0..3).map(|k| norm(sub(t[k], t[(k + 1) % 3]))).fold(0.0, f32::max);
-            let n = ((long / 0.0015).ceil() as usize).clamp(1, 32);
+            let n = ((long / SAMPLE_SPACING_M).ceil() as usize).clamp(1, MAX_SUBDIVISIONS);
             for (i, j) in (0..=n).flat_map(|i| (0..=n - i).map(move |j| (i, j))) {
                 let (u, v) = (i as f32 / n as f32, j as f32 / n as f32);
                 let p = add(scale(t[0], 1.0 - u - v), add(scale(t[1], u), scale(t[2], v)));
@@ -103,6 +105,7 @@ impl Limb {
             for (r, ring) in limb.rings.iter_mut().enumerate() {
                 let (up, down) = (&was[r.saturating_sub(1)], &was[(r + 1).min(was.len() - 1)]);
                 for k in 0..ROUND {
+                    // Blend in adjacent samples to soften spikes without shrinking a uniform ring.
                     ring.reach[k] = 0.4 * was[r][k]
                         + 0.15 * (up[k] + down[k] + was[r][(k + 1) % ROUND] + was[r][(k + ROUND - 1) % ROUND]);
                 }

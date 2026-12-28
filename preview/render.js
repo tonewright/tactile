@@ -14,11 +14,15 @@ function controls(sample,home,reset,view){
   };
 }
 
+const PASS_SUPPORT=-1,PASS_FABRIC=0,PASS_STRETCH=1,PASS_LAYERS=2,PASS_DEPTH=3,PASS_SHADOW=4,PASS_YARN_ENDS=5;
+
 // WebGL consumes material coordinates and current vertices. It never advances the solver.
 function renderer(canvas,n,rows,pair=false) {
   const gl=canvas.getContext("webgl2",{antialias:true,alpha:true});
   if(!gl) throw Error("Knit Studio needs WebGL 2. Enable graphics acceleration or try another browser.");
   const packed=pair&&typeof bundle!=="undefined"&&bundle?.packed;
+  const MAX_SECTORS=48; // FOLDS.round is the largest lab grid.
+  const INDENT_RADIUS_M=.045; // Match the footprint in cuff.rs.
   const program=gl.createProgram();
   function shader(kind,src) {
     const s=gl.createShader(kind);gl.shaderSource(s,"#version 300 es\nprecision highp float;\n"+src);
@@ -35,7 +39,7 @@ function renderer(canvas,n,rows,pair=false) {
     uniform bool pair;
     uniform highp int mode;
     uniform vec2 shadowFit;
-    uniform vec2 band[48]; // limb distance and compression in metres
+    uniform vec2 band[${MAX_SECTORS}]; // limb distance and compression in metres
     uniform int sizeSkin;
     out vec3 norm,uv,world,shadow;
     out float height;
@@ -43,22 +47,22 @@ function renderer(canvas,n,rows,pair=false) {
       float c=cos(view.x),s=sin(view.x);
       mat2 orbit=mat2(c,s,-s,c);
       vec3 pos=position,n=normal;
-      if(mode<0&&sizeSkin>0){
+      if(mode<${PASS_FABRIC}&&sizeSkin>0){
         float x=fract(material.x)*float(sizeSkin);
         int i=int(x)%sizeSkin;
         vec2 dent=mix(band[i],band[(i+1)%sizeSkin],fract(x));
         // The CPU contact surface uses the same compact footprint (Indent::at).
-        float z=clamp((material.y-dent.x)/.045,-1.,1.);
+        float z=clamp((material.y-dent.x)/${INDENT_RADIUS_M},-1.,1.);
         float q=z*z,w=1.-q;
         pos-=n*(dent.y*(1.-5.*q)*w*w*w);
-        n.z+=dent.y*2.*z*(8.-20.*q)*w*w/.045;
+        n.z+=dent.y*2.*z*(8.-20.*q)*w*w/${INDENT_RADIUS_M};
       }
       vec2 p=orbit*pos.xy;
       gl_Position=vec4((vec2(p.x,pos.z)+view.yz)*scale,-p.y*3.,1.);
-      // Project along the key light. Both projections use metres, so the
-      // separation threshold below stays constant as the camera zooms.
+      // The shadow slope is the key light's Z/Y ratio (.44/.72).
+      // Both projections use metres so zoom preserves the separation threshold.
       shadow=vec3(vec2(p.x+p.y,pos.z-shadowFit.x-.611111*p.y)*shadowFit.y,-p.y*3.);
-      if(mode==4)gl_Position=vec4(shadow,1.);
+      if(mode==${PASS_SHADOW})gl_Position=vec4(shadow,1.);
       world=vec3(p,pos.z); norm=vec3(orbit*n.xy,n.z); uv=material; height=length(position.xy)-.05;
     }`);
   shader(gl.FRAGMENT_SHADER,`
@@ -104,9 +108,9 @@ function renderer(canvas,n,rows,pair=false) {
       return vec2(clamp(mix(caught,body,cloth)+.4*edge,0.,1.),edge);
     }
     void main(){
-      if(mode==5){pixel=vec4(.085,.062,.07,uv.x);return;}
+      if(mode==${PASS_YARN_ENDS}){pixel=vec4(.085,.062,.07,uv.x);return;}
       vec2 yarnLeft=torn?surviving():vec2(1.,0.);
-      if(mode==4){
+      if(mode==${PASS_SHADOW}){
         if(texture(coverageMap,uv.xy).${packed?"b":"a"}*yarnLeft.x<.45)discard;
         pixel=vec4(0.);return;
       }
@@ -117,17 +121,17 @@ function renderer(canvas,n,rows,pair=false) {
       float sheen=pow(max(0.,dot(normalize(light+vec3(0,1,0)),n)),19.);
       float rim=pow(1.-abs(n.y),3.);
       vec3 base=(pair?vec3(.89,.715,.625):vec3(.69,.66,.61))*(.77+.27*side)+.04*sheen;
-      if(mode<0){pixel=vec4(base*(1.-.22*occlusion()),1.);return;}
+      if(mode<${PASS_FABRIC}){pixel=vec4(base*(1.-.22*occlusion()),1.);return;}
       if(torn && yarnLeft.x<.003)discard;
-      if(mapped && mode!=1){
+      if(mapped && mode!=${PASS_STRETCH}){
         float opacity=texture(coverageMap,uv.xy).${packed?"b":"a"}*yarnLeft.x;
         opacity=mix(opacity,1.,.52*yarnLeft.y*yarnLeft.x);
         if(opacity<.003)discard;
-        if(mode==3){pixel=vec4(0.);return;}
+        if(mode==${PASS_DEPTH}){pixel=vec4(0.);return;}
         float opticalPath=1./(max(.22,abs(n.y))*clamp(uv.z,.5,4.));
         vec4 yarn=texture(threadMap,uv.xy);
         vec3 thread=yarn.rgb*(1.-.33*yarnLeft.y);
-        if(mode==2){
+        if(mode==${PASS_LAYERS}){
           // All layers contribute transmission. Divide optical depth between
           // this pass and the surface pass to preserve a single sheet's opacity.
           float a=1.-pow(max(1.-opacity,0.),.65*opticalPath);
@@ -183,12 +187,12 @@ function renderer(canvas,n,rows,pair=false) {
       if(pair) transmission=(.08+.31*(1.-cuff)+.48*extension)*(1.-.85*rim);
       vec3 color=mix(yarn,base,transmission);
       if(!pair)color*=.85+.15*smoothstep(-.0006,.002,height);
-      if(mode==1){
+      if(mode==${PASS_STRETCH}){
         float t=clamp((uv.z-1.)*2.6,0.,1.);
         color=mix(vec3(.06,.32,.34),vec3(.97,.82,.39),smoothstep(0.,.65,t));
         color=mix(color,vec3(.95,.24,.14),smoothstep(.62,1.,t))*(.78+.22*side);
       }
-      pixel=pair&&mode==0?vec4(yarn,1.-transmission):vec4(color,1.);
+      pixel=pair&&mode==${PASS_FABRIC}?vec4(yarn,1.-transmission):vec4(color,1.);
     }`);
   gl.linkProgram(program);
   if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
@@ -241,6 +245,6 @@ function renderer(canvas,n,rows,pair=false) {
     compress(profile);
     gl.viewport(0,0,canvas.width,canvas.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     gl.uniform2f(scale,2*px/canvas.clientWidth,2*px/canvas.clientHeight);
-    draw(null,-1);draw(points,+heat);
+    draw(null,PASS_SUPPORT);draw(points,heat?PASS_STRETCH:PASS_FABRIC);
   };
 }

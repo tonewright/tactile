@@ -49,6 +49,7 @@ impl Texel {
             byte(0.5 - self.outside / (2.0 * REACH)),
             byte(row),
             byte(self.open),
+            // Alpha 255 is reserved for UNTOUCHED.
             (self.grown.clamp(0.0, 1.0) * 254.0).round() as u8,
         ]
     }
@@ -171,6 +172,7 @@ fn broken((cloth, flow): (&Cloth, &Flow), tear: &Tear, (mm, texel): (f32, f32)) 
                 1.0
             }
         };
+        // Stable draw IDs vary the hole and each ladder independently.
         let hole = tear.hole * sized(HOLES, 11);
         let mut shape = Break {
             hole,

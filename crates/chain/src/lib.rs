@@ -39,6 +39,10 @@ impl Knit {
 // Below a pixel at any distance a character is drawn from.
 const STILL: f64 = 1e-4;
 const SWEEPS: usize = 8;
+const HOLD_TOLERANCE: f64 = STILL * 0.1;
+const SETTLE_SPEED_MPS: f64 = 2e-2;
+const GRIP_SPACING_RATIO: f64 = 1.2;
+const SLIP_SPEED_MPS: f64 = 1e-3;
 
 /// The bands' places and speeds, and where the hand holds the opening.
 #[derive(Clone, Debug, PartialEq)]
@@ -145,14 +149,14 @@ impl Chain {
         }
         self.left = false;
         self.hand += (to - self.hand).clamp(-knit.hand * h, knit.hand * h);
-        let held = self.hand > rest[0] + STILL * 0.1;
+        let held = self.hand > rest[0] + HOLD_TOLERANCE;
         let turn = std::f64::consts::TAU * knit.recover;
         self.before.copy_from_slice(&self.at);
         for (i, &worn) in rest.iter().enumerate() {
             let off = self.at[i] - worn;
             let speed = (self.speed[i] + h * (pull - turn * turn * off))
                 / (1.0 + 2.0 * knit.damp * turn * h + (turn * h).powi(2));
-            let home = !held && off.abs() < STILL && self.speed[i].abs() < 2e-2 && pull.abs() < knit.grip;
+            let home = !held && off.abs() < STILL && self.speed[i].abs() < SETTLE_SPEED_MPS && pull.abs() < knit.grip;
             self.at[i] = if home { worn } else { self.before[i] + speed * h };
         }
         self.linked(knit, tall, held, rest[n - 1], h);
@@ -225,11 +229,11 @@ impl Chain {
 
     fn gripped(&mut self, knit: &Knit, h: f64) {
         for i in 1..self.at.len() - 1 {
-            if self.before[i] - self.before[i - 1] < knit.pitch * 1.2 {
+            if self.before[i] - self.before[i - 1] < knit.pitch * GRIP_SPACING_RATIO {
                 continue;
             }
             let moved = self.at[i] - self.before[i];
-            let most = if self.speed[i].abs() < 1e-3 { knit.grip } else { knit.slip } * h * h;
+            let most = if self.speed[i].abs() < SLIP_SPEED_MPS { knit.grip } else { knit.slip } * h * h;
             self.at[i] = self.before[i] + moved - moved.clamp(-most, most);
         }
     }

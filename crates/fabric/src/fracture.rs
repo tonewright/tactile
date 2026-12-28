@@ -18,6 +18,9 @@ const PER_HOLD: usize = 10;
 const TIP_ONSET: f32 = 0.42;
 const BETWEEN_BREAKS: f32 = 0.045;
 const MAX_CANDIDATES: usize = 96;
+const MAX_DAMAGE_STEP_S: f32 = 1. / 30.;
+const MAX_EXCESS_RATIO: f32 = 4.;
+const RECOVERY_PER_SEC: f32 = 18.;
 
 /// Effective tensile energy densities (J/m²) above the fitted preload at
 /// which damage starts accumulating. Positive finite values only.
@@ -207,7 +210,7 @@ impl History {
         }
         let mut best = None;
         let mut peak = 1.;
-        let dt = seconds.min(1. / 30.);
+        let dt = seconds.min(MAX_DAMAGE_STEP_S);
         for site in &mut self.sites {
             let v = site.v;
             let mut tip = None;
@@ -243,13 +246,13 @@ impl History {
                 let onset = [self.limits.round, self.limits.along][i] * if tip.is_some() { TIP_ONSET } else { 1. };
                 let ratio = work[i] / onset;
                 if ratio > 1. && ratio.is_finite() {
-                    site.damage[i] += (ratio - 1.).min(4.) * dt / self.limits.delay;
+                    site.damage[i] += (ratio - 1.).min(MAX_EXCESS_RATIO) * dt / self.limits.delay;
                     if site.damage[i] >= peak {
                         peak = site.damage[i];
                         best = Some((v, d));
                     }
                 } else {
-                    site.damage[i] *= (-dt * 18.).exp();
+                    site.damage[i] *= (-dt * RECOVERY_PER_SEC).exp();
                 }
             }
         }

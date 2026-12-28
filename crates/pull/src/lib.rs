@@ -209,7 +209,7 @@ pub fn find<'u>(
         top => top.unwrap_or(least),
     };
     let length = (end - top) / figure.metre;
-    if length < 4.0 * bands::TALL {
+    if length < bands::FEWEST as f64 * bands::TALL {
         return Err(Refused::OneJoint);
     }
     let sections = section::read(&along, mesh, &triangles, &under(), (top, end), figure.metre)?;

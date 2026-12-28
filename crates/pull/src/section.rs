@@ -23,6 +23,8 @@ const FLUSH: f64 = 0.0005;
 // has skin under it, where this share of its sections are, as an opening cut aslant leaves its first ones open.
 const WHOLE: usize = 13;
 const MOST: f64 = 0.8;
+const MAX_INFLUENCES: usize = 4;
+const MIN_WEIGHT_SHARE: f64 = 1e-3;
 
 #[derive(Clone)]
 struct Seen {
@@ -228,9 +230,9 @@ fn weighted(mesh: &Mesh, seen: &Seen) -> Vec<(usize, f64)> {
         }
     }
     held.sort_by(|a, b| b.1.total_cmp(&a.1));
-    held.truncate(4);
+    held.truncate(MAX_INFLUENCES);
     let all: f64 = held.iter().map(|h| h.1).sum();
-    held.retain(|h| h.1 > 1e-3 * all);
+    held.retain(|h| h.1 > MIN_WEIGHT_SHARE * all);
     let all: f64 = held.iter().map(|h| h.1).sum();
     held.iter_mut().for_each(|h| h.1 /= all.max(1e-12));
     held

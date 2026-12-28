@@ -1,7 +1,11 @@
+// Match tactile_touch::PINCH when converting newtons to the Wasm pressure ratio.
+const PINCH_N=10;
+
 // The clock worker owns one piece. A fitted pair has one additional
 // worker, driven by the same batches, with no timer of its own.
 function motionWorker(){
   const period=1000/120;
+  const LIFT_TICKS=24,DRAG_TICKS=90,RELEASE_TICK=164;
   let piece,port,running=false,epoch=0,serial=0,primary=0,timer=null,next=0,ticks=0,skipped=0,paused=false;
   let lastSolve=0,completed=0,dirty=false,waiting=null,late=false,remoteActive=false,remoteDirty=false;
   const free=[0,1],pools=[[],[]],inbox=[],commands=[];
@@ -49,8 +53,8 @@ function motionWorker(){
       for(let i=0;i<n&&(moving||held);i++){
         if(held?.by){
           const f=held.frame++;
-          if(f<90)sim.drag(...held.by.map((x,j)=>j===1&&f>=24?0:x));
-          if(f===164)release();
+          if(f<DRAG_TICKS)sim.drag(...held.by.map((x,j)=>j===1&&f>=LIFT_TICKS?0:x));
+          if(f===RELEASE_TICK)release();
         }
         const start=performance.now();
         moving=sim.tick();
@@ -216,7 +220,8 @@ function motionWorker(){
 }
 
 function motion(module,inputs,tick,receive){
-  const source=typeof fittedStream==="function"?[faceIndex,vertexStream,fittedStream].join("\n"):"";
+  const source=typeof fittedStream==="function"?
+    [`const SUPPORT_BINDING=${SUPPORT_BINDING};`,faceIndex,vertexStream,fittedStream].join("\n"):"";
   const url=URL.createObjectURL(new Blob([source,"\n(",motionWorker.toString(),")()"],{type:"text/javascript"}));
   const workers=[];
   try{

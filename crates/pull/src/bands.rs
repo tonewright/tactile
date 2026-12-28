@@ -13,7 +13,7 @@ use crate::{Found, Refused};
 pub(crate) const TALL: f64 = 0.010;
 
 // A limb cut coarser than this has no cuff to roll.
-const FEWEST: usize = 4;
+pub(super) const FEWEST: usize = 4;
 const TALLER: f64 = 1.25;
 
 /// How many slots one run's vertices address, and how many a mesh's palette has free.

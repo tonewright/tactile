@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Lab-only interchange for a welded rest mesh and its fitted cross sections.
 //! All words are little endian. Coordinates are metres, Z up.
-use tactile_fabric::{Garment, Grain, Limb, Ring, FOLDS, STOCKING};
+use tactile_fabric::{Garment, Limb, Ring, FOLDS, STOCKING};
+
+const MAX_VERTICES: u32 = 250_000;
+const MAX_TRIANGLES: u32 = 500_000;
+const MAX_RINGS: u32 = 2048;
+const MAX_RING_SIDES: u32 = 128;
+const COMPONENT_LIMIT: f32 = 10.;
 
 pub fn from_words(words: &[u32], fine: bool, grip: f32) -> Option<Garment> {
     with_knit(words, fine, grip, STOCKING)
@@ -12,10 +18,10 @@ pub fn with_knit(words: &[u32], fine: bool, grip: f32, mut knit: tactile_fabric:
     let (&[nv, nt, nr, sides], body) = words.split_at_checked(4)? else {
         return None;
     };
-    if !(3..=250_000).contains(&nv)
-        || !(1..=500_000).contains(&nt)
-        || !(2..=2048).contains(&nr)
-        || !(3..=128).contains(&sides)
+    if !(3..=MAX_VERTICES).contains(&nv)
+        || !(1..=MAX_TRIANGLES).contains(&nt)
+        || !(2..=MAX_RINGS).contains(&nr)
+        || !(3..=MAX_RING_SIDES).contains(&sides)
         || body.len() != (3 + 3 * nv + 3 * nt + nr * (9 + sides)) as usize
     {
         return None;
@@ -26,7 +32,7 @@ pub fn with_knit(words: &[u32], fine: bool, grip: f32, mut knit: tactile_fabric:
     let places: Vec<_> = (0..nv).map(|_| vector()).collect();
     let triangles: Vec<_> = (0..nt).map(|_| [(); 3].map(|_| it.next().unwrap())).collect();
     if triangles.iter().flatten().any(|&v| v >= nv)
-        || !places.iter().flatten().chain(&down).all(|x| x.is_finite() && x.abs() < 10.)
+        || !places.iter().flatten().chain(&down).all(|x| x.is_finite() && x.abs() < COMPONENT_LIMIT)
     {
         return None;
     }
@@ -39,7 +45,7 @@ pub fn with_knit(words: &[u32], fine: bool, grip: f32, mut knit: tactile_fabric:
         })
         .collect();
     let limb = Limb::new(rings, triangles.iter().map(|t| t.map(|i| places[i as usize])))?;
-    let grain = if fine { FOLDS } else { Grain { round: 32, row: 0.009 } };
+    let grain = if fine { FOLDS } else { crate::LIGHT };
     knit.grip *= grip;
     knit.slip *= grip;
     let mut garment = Garment::new(&places, &triangles, limb, knit, grain, down)?;

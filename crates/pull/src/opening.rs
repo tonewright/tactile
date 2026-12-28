@@ -60,6 +60,7 @@ pub(crate) fn top(
             let turn = dot(off, cross(way, side)).atan2(dot(off, side)).rem_euclid(std::f64::consts::TAU);
             sides |= 1 << ((turn / std::f64::consts::TAU * 8.0) as u32).min(7);
         }
+        // Allow a sparsely sampled rim to miss one octant.
         sides.count_ones() >= 7
     };
     rings

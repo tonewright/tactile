@@ -34,7 +34,7 @@ function fittedRenderer(gl,canvas,scale,mode,orbit,program,compress){
     gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);
     gl.viewport(0,0,size,size);
     gl.clear(gl.DEPTH_BUFFER_BIT);
-    for(const p of parts)p.cloth.draw(4);
+    for(const p of parts)p.cloth.draw(PASS_SHADOW);
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     gl.bindTexture(gl.TEXTURE_2D,shadow);
   }
@@ -141,7 +141,7 @@ function fittedRenderer(gl,canvas,scale,mode,orbit,program,compress){
     let yarnData=null;
     function ends(){
       if(!threads)return;
-      gl.uniform1i(mode,5);gl.bindVertexArray(yarn);
+      gl.uniform1i(mode,PASS_YARN_ENDS);gl.bindVertexArray(yarn);
       gl.drawArrays(gl.LINES,0,threads);
     }
     function topology(removed){
@@ -175,23 +175,24 @@ function fittedRenderer(gl,canvas,scale,mode,orbit,program,compress){
     gl.uniform2fv(scale,projection);
     for(const p of parts){
       compress(p.profile);
-      p.support.draw(-1);
+      p.support.draw(PASS_SUPPORT);
     }
     const layers=bundle&&!heat;
+    const surfacePass=heat?PASS_STRETCH:PASS_FABRIC;
     gl.enable(gl.BLEND);
     gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
     if(layers){
       // Accumulate yarn in front of the opaque supports without rejecting
       // folds hidden by other folds. Shade only the nearest layer below.
       gl.depthMask(false);
-      for(const p of parts)p.cloth.draw(2);
+      for(const p of parts)p.cloth.draw(PASS_LAYERS);
       gl.depthMask(true);
     }
     gl.colorMask(false,false,false,false);
-    for(const p of parts)p.cloth.draw(layers?3:+heat);
+    for(const p of parts)p.cloth.draw(layers?PASS_DEPTH:surfacePass);
     gl.colorMask(true,true,true,true);
     gl.depthFunc(gl.EQUAL);
-    for(const p of parts)p.cloth.draw(+heat);
+    for(const p of parts)p.cloth.draw(surfacePass);
     if(layers){
       gl.depthFunc(gl.LEQUAL);
       for(const p of parts)p.cloth.ends();
@@ -209,7 +210,7 @@ function surface(bytes,count){
   const uv=new Float32Array(bytes.buffer,8+nv*12,nv*2);
   const triangles=new Uint32Array(bytes.buffer,8+nv*20,nt*3);
   const binding=new Uint32Array(bytes.buffer,8+nv*20+nt*12,nv);
-  if(binding.some(v=>v<0xfffffffe&&v>=count)||triangles.some(v=>v>=nv))throw Error("Invalid surface index");
+  if(binding.some(v=>v<SUPPORT_BINDING&&v>=count)||triangles.some(v=>v>=nv))throw Error("Invalid surface index");
   return {rest,uv,triangles,binding};
 }
 
@@ -246,6 +247,7 @@ function supportCoordinates(points,rings,nr,sides){
 // static trim along its own normals instead. Accumulate across UV splits only
 // once, before the first upload. The radial portion determines the winding.
 function insetTrim(points,faces,skin,low){
+  const WINDING_SAMPLE_M=.06,SOLE_INSET_M=.00085,ANKLE_BLEND_M=.035;
   const normals=new Map(),vertices=[];
   for(let i=0;i<points.length;i+=3){
     if(points[i+2]>=low)continue;
@@ -268,18 +270,19 @@ function insetTrim(points,faces,skin,low){
   let winding=0;
   vertices.forEach((n,j)=>{
     const i=3*j;
-    if(low-points[i+2]<.06)winding+=n[0]*(skin[i]-points[i])+n[1]*(skin[i+1]-points[i+1]);
+    if(low-points[i+2]<WINDING_SAMPLE_M)winding+=n[0]*(skin[i]-points[i])+n[1]*(skin[i+1]-points[i+1]);
   });
-  const depth=winding<0?-.00085:.00085;
+  const depth=winding<0?-SOLE_INSET_M:SOLE_INSET_M;
   vertices.forEach((n,j)=>{
     const i=3*j,length=Math.hypot(...n);
     if(!length)return;
-    const t=Math.min(1,(low-points[i+2])/.035),weight=t*t*(3-2*t);
+    const t=Math.min(1,(low-points[i+2])/ANKLE_BLEND_M),weight=t*t*(3-2*t);
     for(let k=0;k<3;k++)skin[i+k]+=weight*(points[i+k]+depth*n[k]/length-skin[i+k]);
   });
 }
 
 function specimen(bytes,renderer,source){
+  const SKIN_INSET_RATIO=.036;
   const [nv,nt,nr,sides]=new Uint32Array(bytes.buffer,0,4);
   const positions=new Float32Array(bytes.buffer,28,nv*3);
   const triangles=new Uint32Array(bytes.buffer,28+nv*12,nt*3);
@@ -297,7 +300,7 @@ function specimen(bytes,renderer,source){
     const j=ring(Math.max(0,Math.min(nr-1,Math.round(h*(nr-1)))));
     for(let axis=0;axis<2;axis++){
       const k=i*3+axis;
-      skin[k]+=(rings[j+axis]-skin[k])*.036;
+      skin[k]+=(rings[j+axis]-skin[k])*SKIN_INSET_RATIO;
     }
     if(!source){
       uv[2*i]=Math.atan2(positions[i*3+1]-rings[j+1],positions[i*3]-rings[j])/(2*Math.PI);
@@ -311,7 +314,7 @@ function specimen(bytes,renderer,source){
     const ix=[];
     for(let i=0;i<faces.length;i+=3){
       const a=faces[i],b=faces[i+1],c=faces[i+2];
-      if(source.binding[a]===0xfffffffe||source.binding[b]===0xfffffffe||source.binding[c]===0xfffffffe)continue;
+      if(source.binding[a]===SUPPORT_BINDING||source.binding[b]===SUPPORT_BINDING||source.binding[c]===SUPPORT_BINDING)continue;
       ix.push(a,b,c);
     }
     visible=new Uint32Array(ix);
@@ -441,7 +444,7 @@ async function start(){
       const mirrored=locate(-p[i],p[i+2],other);
       mate={index:parts.indexOf(other),vertex:mirrored.i,by:[-by[0],by[1],by[2]]};
     }
-    physics.grab(parts.indexOf(hit.part),hit.i,force/10,!roll,by,mate,roll);
+    physics.grab(parts.indexOf(hit.part),hit.i,force/PINCH_N,!roll,by,mate,roll);
     demo=by;
     $("slip").textContent="0 mm";
     held={...hit,mate,prior:hit.part.splits};marker();$("state").textContent="Pinched";
