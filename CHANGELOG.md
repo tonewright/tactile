@@ -9,4 +9,6 @@
   and runs separately on a rest surface.
 - Advance at 120 Hz on a bounded native worker or in the offline WebAssembly lab. Compare scalar
   and SIMD builds on a generated sleeve.
+- Use Lumen controls in Knit Studio, join fixed ankle trim and inset the sole support. Optionally
+  pack fitted materials losslessly and load each style on demand in a web build.
 - Build from public dependencies with the pinned Rust toolchain.

@@ -1,7 +1,7 @@
 # Knit Studio
 
 The offline lab uses the [Lumen v0.13.0 tokens](https://github.com/tonewright/lumen/blob/v0.13.0/styles/tokens.css).
-[The pinned stylesheet](lumen.css) is embedded directly so opening the file needs no font or UI service.
+The [pinned tokens](lumen.css) and [control styles](lumen) are embedded directly. Native HTML inputs handle keyboard interaction without a runtime dependency on React.
 When updating Lumen, copy the tagged CSS unchanged and check the sleeve, material selector and cuff controls.
 
 `python preview/build.py` embeds the release Wasm module and WebGL 2 view in one HTML file.
@@ -78,6 +78,30 @@ normal perturbations and alpha for the strength of the highlight.
   ]
 }
 ```
+
+### Packed materials and web build
+
+The optional packer combines the seven sampled channels into two lossless WebP maps per style.
+It verifies the decoded samples against the source before writing each map. Keep the manifest
+local because it references the original surface files. From the repository root in PowerShell.
+
+```powershell
+npm install --prefix target/packer --no-save sharp@0.34.5
+$env:NODE_PATH=(Resolve-Path target/packer/node_modules).Path
+node preview/pack.mjs local/swatches.json target/materials
+python preview/build.py --pair local/left.bin local/right.bin --swatches target/materials/packed.json
+python preview/build.py --pair local/left.bin local/right.bin --swatches target/materials/packed.json --web --poster local/stockings.png
+python -m http.server 8000 --bind 127.0.0.1 --directory target/Knit-Studio
+```
+
+The first page runs offline. The web directory loads each style's maps on selection over HTTP.
+Both pages embed the fitted geometry. Only distribute builds whose meshes, materials and poster
+are cleared for that use. Keep the source inputs and generated outputs outside Git.
+
+Packaging splits coarse triangles along matching fixed trim boundaries and preserves UV wraps.
+Below the ankle, the support follows the surface normals to keep the sole under the knit.
+
+### Surface bindings
 
 Each surface starts with two unsigned 32-bit counts for render vertices and triangles, followed by
 these contiguous little-endian arrays in order.

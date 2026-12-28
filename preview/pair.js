@@ -3,7 +3,7 @@ function fittedRenderer(gl,canvas,scale,mode,orbit,program,compress){
   const mapped=gl.getUniformLocation(program,"mapped");
   const torn=gl.getUniformLocation(program,"torn");
   gl.uniform1i(gl.getUniformLocation(program,"damageMap"),4);
-  const samplers=["threadMap","coverageMap","reliefMap"];
+  const samplers=bundle?.packed?["threadMap","coverageMap"]:["threadMap","coverageMap","reliefMap"];
   const textures=samplers.map((key,i)=>{
     gl.uniform1i(gl.getUniformLocation(program,key),i);
     return gl.createTexture();
@@ -40,17 +40,25 @@ function fittedRenderer(gl,canvas,scale,mode,orbit,program,compress){
   }
   async function material(item){
     const images=await Promise.all(item.maps.map(async data=>{
+      if(bundle.packed){
+        const blob=bundle.external?await fetch(data).then(r=>{
+          if(!r.ok)throw Error("Material is unavailable");
+          return r.blob();
+        }):new Blob([Uint8Array.fromBase64?Uint8Array.fromBase64(data):Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type:"image/webp"});
+        return createImageBitmap(blob,{premultiplyAlpha:"none",colorSpaceConversion:"none"});
+      }
       const img=new Image();
       img.src="data:image/png;base64,"+data;
       await img.decode();
       return img;
     }));
-    // Replace the three maps together before resetting to the new knit.
+    // Replace all maps together before resetting to the new knit.
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL,gl.NONE);
     images.forEach((img,i)=>{
       gl.activeTexture(gl.TEXTURE0+i);
       gl.bindTexture(gl.TEXTURE_2D,textures[i]);
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);
+      img.close?.();
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
       gl.generateMipmap(gl.TEXTURE_2D);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
@@ -64,7 +72,7 @@ function fittedRenderer(gl,canvas,scale,mode,orbit,program,compress){
     if(outer){
       // Orient the support toward the original surface even on reversed islands.
       for(let i=0,v=0;i<data.length;i+=9,v+=3){
-        if(data[i+3]*(outer[v]-points[v])+data[i+4]*(outer[v+1]-points[v+1])<0){
+        if(data[i+3]*(outer[v]-points[v])+data[i+4]*(outer[v+1]-points[v+1])+data[i+5]*(outer[v+2]-points[v+2])<0){
           data[i+3]*=-1;data[i+4]*=-1;data[i+5]*=-1;
         }
       }
@@ -234,6 +242,43 @@ function supportCoordinates(points,rings,nr,sides){
   return coords;
 }
 
+// Below the last fitted ring the leg axis points through the arch. Inset the
+// static trim along its own normals instead. Accumulate across UV splits only
+// once, before the first upload. The radial portion determines the winding.
+function insetTrim(points,faces,skin,low){
+  const normals=new Map(),vertices=[];
+  for(let i=0;i<points.length;i+=3){
+    if(points[i+2]>=low)continue;
+    const key=points[i]+","+points[i+1]+","+points[i+2];
+    let n=normals.get(key);
+    if(!n){n=[0,0,0];normals.set(key,n);}
+    vertices[i/3]=n;
+  }
+  if(!normals.size)return;
+  for(let i=0;i<faces.length;i+=3){
+    const a=3*faces[i],b=3*faces[i+1],c=3*faces[i+2];
+    if(!vertices[a/3]&&!vertices[b/3]&&!vertices[c/3])continue;
+    const x=points[b]-points[a],y=points[b+1]-points[a+1],z=points[b+2]-points[a+2];
+    const u=points[c]-points[a],v=points[c+1]-points[a+1],w=points[c+2]-points[a+2];
+    for(let k=i;k<i+3;k++){
+      const n=vertices[faces[k]];
+      if(n){n[0]+=y*w-z*v;n[1]+=z*u-x*w;n[2]+=x*v-y*u;}
+    }
+  }
+  let winding=0;
+  vertices.forEach((n,j)=>{
+    const i=3*j;
+    if(low-points[i+2]<.06)winding+=n[0]*(skin[i]-points[i])+n[1]*(skin[i+1]-points[i+1]);
+  });
+  const depth=winding<0?-.00085:.00085;
+  vertices.forEach((n,j)=>{
+    const i=3*j,length=Math.hypot(...n);
+    if(!length)return;
+    const t=Math.min(1,(low-points[i+2])/.035),weight=t*t*(3-2*t);
+    for(let k=0;k<3;k++)skin[i+k]+=weight*(points[i+k]+depth*n[k]/length-skin[i+k]);
+  });
+}
+
 function specimen(bytes,renderer,source){
   const [nv,nt,nr,sides]=new Uint32Array(bytes.buffer,0,4);
   const positions=new Float32Array(bytes.buffer,28,nv*3);
@@ -271,6 +316,7 @@ function specimen(bytes,renderer,source){
     }
     visible=new Uint32Array(ix);
   }
+  if(source)insetTrim(rest,faces,skin,low);
   const intact=visible.slice();
   const cloth=renderer.put(rest,visible,uv);
   const support=renderer.put(skin,faces,supportCoordinates(skin,rings,nr,sides),rest);

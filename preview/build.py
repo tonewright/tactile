@@ -1,38 +1,60 @@
-"""Build the portable lab. Only Python, Cargo and Rust's wasm target are needed."""
+"""Build the standalone lab or the fitted web demo."""
 import argparse
 import base64
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
+from trim import stitch
 
 
 def encode(path):
     return base64.b64encode(path.read_bytes()).decode("ascii")
 
 
-def swatches(path):
+def swatches(path, external):
     config = json.loads(path.read_text(encoding="utf-8"))
     a, b = config["surfaces"]
     fabrics = []
-    for item in config["materials"]:
-        maps = [encode(path.parent / item[k]) for k in ("thread", "coverage", "relief")]
+    for index, item in enumerate(config["materials"]):
+        if config.get("packed"):
+            names = item["maps"]
+            if names != [f"yarn-{index}.webp", f"knit-{index}.webp"]:
+                raise ValueError("Expected the ordered yarn and knit maps from pack.mjs")
+            maps = names if external else [encode(path.parent / name) for name in names]
+        else:
+            if external:
+                raise ValueError("External materials require packed maps")
+            maps = [encode(path.parent / item[k]) for k in ("thread", "coverage", "relief")]
         profile = ["stocking", "lace", "sheer", "fishnet"].index(item.get("knit", "stocking"))
         fabrics.append({"name": item["name"], "maps": maps, "knit": profile})
     if not fabrics:
         raise ValueError("Provide at least one material")
-    return {"surfaces": [encode(path.parent / name) for name in (a, b)], "fabrics": fabrics}
+    surfaces = [base64.b64encode(stitch((path.parent / name).read_bytes())).decode("ascii") for name in (a, b)]
+    return {"surfaces": surfaces, "fabrics": fabrics, "packed": bool(config.get("packed")), "external": external}
 
 
 cli = argparse.ArgumentParser()
 cli.add_argument("--pair", nargs=2, type=Path, help="Local fitted left and right specimens")
 cli.add_argument("--scalar", action="store_true", help="Build for Wasm engines without SIMD")
-cli.add_argument("--swatches", type=Path, help="Local surface bindings and PNG map sets for a fitted pair")
+cli.add_argument("--swatches", type=Path, help="Local surface bindings and original or packed map sets for a fitted pair")
+cli.add_argument("--web", action="store_true", help="Load packed maps on demand beside the fitted HTML")
+cli.add_argument("--poster", type=Path, help="PNG preview for the web build")
 args = cli.parse_args()
+if args.poster and not args.web:
+    cli.error("--poster requires --web")
+if args.web:
+    if args.poster:
+        args.poster = args.poster.resolve()
+    if args.swatches:
+        args.swatches = args.swatches.resolve()
+if args.web and not args.swatches:
+    cli.error("--web requires --swatches with packed maps")
 if args.swatches and not args.pair:
     cli.error("--swatches requires --pair")
 parts = [encode(path) for path in args.pair or []]
-bundle = swatches(args.swatches) if args.swatches else None
+bundle = swatches(args.swatches, args.web) if args.swatches else None
 here = Path(__file__).resolve().parent
 os.chdir(here.parent)
 target = Path(os.environ.get("CARGO_TARGET_DIR", "target"))
@@ -64,7 +86,10 @@ if any(prefix.encode("utf-8") in wasm for prefix in prefixes):
 html = (here / "lab.html").read_text(encoding="utf-8")
 runtime = ["motion.js"] + (["mesh.js"] if parts else [])
 html = html.replace("{{runtime}}", "\n".join((here / script).read_text(encoding="utf-8") for script in runtime))
-for name in ("lumen.css", "style.css", "lab.js", "render.js"):
+styles = ("bed", "button", "field", "slider", "switch", "chip")
+html = html.replace("{{controls.css}}", "\n".join(
+    (here / "lumen" / (name + ".css")).read_text(encoding="utf-8") for name in styles))
+for name in ("lumen.css", "style.css", "controls.js", "lab.js", "render.js"):
     source = "pair.js" if parts and name == "lab.js" else name
     html = html.replace("{{" + name + "}}", (here / source).read_text(encoding="utf-8"))
 if parts:
@@ -104,5 +129,13 @@ if parts:
     payload = "const fitted=" + json.dumps(parts) + ",bundle=" + json.dumps(bundle).replace("<", "\\u003c") + ";"
     html = html.replace("<script>const binary=", "<script>" + payload + "</script><script>const binary=")
 out = target / ("Tactile-local.html" if parts else "Tactile.html")
-out.write_text(html.replace("{{wasm}}", base64.b64encode(wasm).decode("ascii")), encoding="utf-8")
+if args.web:
+    out = target / "Knit-Studio" / "index.html"
+    out.parent.mkdir(exist_ok=True)
+    for fabric in bundle["fabrics"]:
+        for name in fabric["maps"]:
+            shutil.copyfile(args.swatches.parent / name, out.parent / name)
+    if args.poster:
+        shutil.copyfile(args.poster, out.parent / "stockings.png")
+out.write_text(html.replace("{{wasm}}", base64.b64encode(wasm).decode("ascii")), encoding="utf-8", newline="\n")
 print(out.resolve())
