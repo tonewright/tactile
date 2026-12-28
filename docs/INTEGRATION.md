@@ -9,9 +9,9 @@ Keep them on the same Git revision, as described in the [installation guide](../
 
 ```toml
 [dependencies]
-tactile-fabric = { git = "https://github.com/tonewright/tactile", branch = "main" }
-tactile-touch = { git = "https://github.com/tonewright/tactile", branch = "main" }
-tactile-tear = { git = "https://github.com/tonewright/tactile", branch = "main" }
+tactile-fabric = { git = "https://github.com/tonewright/tactile", tag = "v0.1.0" }
+tactile-touch = { git = "https://github.com/tonewright/tactile", tag = "v0.1.0" }
+tactile-tear = { git = "https://github.com/tonewright/tactile", tag = "v0.1.0" }
 ```
 
 ## Grab and release

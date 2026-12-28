@@ -9,7 +9,6 @@ ROOT = Path(__file__).resolve().parents[1]
 TEXT = {".rs", ".toml", ".lock", ".py", ".js", ".cjs", ".mjs", ".css", ".md", ".yml"}
 SPECIAL = {".gitattributes", ".gitignore", ".cargo/config.toml", ".github/CODEOWNERS",
            "LICENSE", "preview/lab.html"}
-SCREENSHOT = "docs/knit-lab.png"
 LOCAL_PATH = re.compile(r"(?i)(?:\b[A-Z]:[\\/]|/(?:Users|home)/[^/\s]+/)")
 LINK = re.compile(r'\]\(([^)\s]+)\)|(?:href|src)="([^"]+)"')
 
@@ -24,10 +23,6 @@ def index():
 
 
 def inspect(name, data, paths):
-    if name == SCREENSHOT:
-        if not data.startswith(b"\x89PNG\r\n\x1a\n"):
-            yield "expected the generated sleeve screenshot"
-        return
     if b"\0" in data:
         yield "binary data"
         return
@@ -67,7 +62,7 @@ def main():
                 continue
             if ({"target", "local", "node_modules", "__pycache__"} & set(path.parts)
                     or path.name.startswith(".env")
-                    or (name not in SPECIAL and name != SCREENSHOT and path.suffix not in TEXT)):
+                    or (name not in SPECIAL and path.suffix not in TEXT)):
                 errors.append(f"{name}: review before including this path or file type")
                 continue
             git.stdin.write(oid.encode() + b"\n")
