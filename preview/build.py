@@ -93,6 +93,7 @@ for name in ("lumen.css", "style.css", "controls.js", "lab.js", "render.js"):
     source = "pair.js" if parts and name == "lab.js" else name
     html = html.replace("{{" + name + "}}", (here / source).read_text(encoding="utf-8"))
 if parts:
+    html = html.replace('<section id="stage">', '<section id="stage"><div id="loading" role="status">Preparing the pair…</div>')
     html = html.replace('type="checkbox" checked', 'type="checkbox"')
     html = html.replace("Interactive knit sleeve", "Interactive fitted stockings")
     html = html.replace("Knit sleeve", "Stockings").replace("Reset sleeve", "Reset pair").replace("the sleeve.", "the pair.")
@@ -125,6 +126,7 @@ if parts:
                             "</script><script>const binary=")
     html = html.replace("<h2>Sample motion</h2>", '<div class="switches"><h2>Sample motion</h2>'
                         '<label class="toggle"><input id="both" type="checkbox"> Both legs</label></div>')
+    html = html.replace('<aside', '<aside inert')
     # Put data in its own script. Treat local names as text even if they contain end tags.
     payload = "const fitted=" + json.dumps(parts) + ",bundle=" + json.dumps(bundle).replace("<", "\\u003c") + ";"
     html = html.replace("<script>const binary=", "<script>" + payload + "</script><script>const binary=")

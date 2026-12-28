@@ -17,7 +17,7 @@ function controls(sample,home,reset,view){
 // WebGL consumes material coordinates and current vertices. It never advances the solver.
 function renderer(canvas,n,rows,pair=false) {
   const gl=canvas.getContext("webgl2",{antialias:true,alpha:true});
-  if(!gl) throw Error("WebGL 2 is required");
+  if(!gl) throw Error("Knit Studio needs WebGL 2. Enable graphics acceleration or try another browser.");
   const packed=pair&&typeof bundle!=="undefined"&&bundle?.packed;
   const program=gl.createProgram();
   function shader(kind,src) {

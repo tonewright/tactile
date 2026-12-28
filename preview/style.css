@@ -66,3 +66,8 @@ canvas.tearing{cursor:crosshair}
  .collection p{margin-bottom:6px}.collection h1{font-size:27px}
 }
 @media(max-width:1220px){.scale{bottom:85px}}@media(max-width:720px){header{height:56px;padding:0 16px}header span{display:none}main{display:block}#stage{height:59dvh;min-height:360px}.scale{display:none}.tag{left:14px;top:14px;font-size:9px}#tip{font-size:11px;white-space:normal;width:90%;bottom:10px;padding:8px 12px}aside{border-left:none}h1{font-size:26px}}
+
+#loading{position:absolute;z-index:2;top:50%;left:50%;transform:translate(-50%,-50%);width:max-content;max-width:90%;padding:16px 22px;text-align:center;line-height:1.55;border-radius:var(--lm-radius-control);background:var(--lm-bg);border:1px solid var(--lm-line)}
+#loading:not(.failure)::before{content:"";display:block;width:40px;height:2px;margin:0 auto 12px;background:var(--lm-accent)}
+aside[inert]{opacity:.5}
+@media(max-width:720px){.collection{padding:18px 16px}.collection .lm-chip{min-height:36px}.tearActions{flex-wrap:wrap}}

@@ -360,6 +360,7 @@ function specimen(bytes,renderer,source){
 
 async function start(){
   const canvas=document.querySelector("canvas"),pin=document.querySelector(".pin");
+  if(matchMedia("(pointer: coarse)").matches)$("tip").textContent="Drag to pull · Tap Zoom cuff for a closer look";
   pin.style.left=pin.style.top="50%";
   const second=pin.cloneNode();
   second.className="matePin";
@@ -564,18 +565,36 @@ async function start(){
     const select=$("fabric");
     $("turn").onclick=()=>{view[0]+=Math.PI;show();marker();};
     for(const entry of bundle.fabrics)select.add(new Option(entry.name));
+    let current=-1;
     async function swap(){
+      const loading=$("loading");
+      loading.textContent="Loading "+select.selectedOptions[0].textContent+"…";
+      loading.hidden=false;
       select.disabled=true;
       try{
         const style=bundle.fabrics[select.selectedIndex];
         await paint.material(style);
         profile=style.knit;
         tears.clear();
-      }finally{select.disabled=false;}
+        current=select.selectedIndex;
+      }catch(error){
+        if(current>=0)select.selectedIndex=current;
+        throw error;
+      }finally{select.disabled=false;loading.hidden=true;}
     }
     select.onchange=()=>swap().then(reset).catch(e=>{$("tip").textContent=e.message;});
     await swap();
   }
   resize();reset();new ResizeObserver(resize).observe(canvas);
+  $("loading").hidden=true;
+  document.querySelector("aside").inert=false;
 }
-if(typeof document!=="undefined")start().catch(e=>{$("state").textContent="Unavailable";$("tip").textContent=e.message;console.error(e)});
+if(typeof document!=="undefined")start().catch(e=>{
+  $("state").textContent="Unavailable";
+  $("tip").hidden=true;
+  const loading=$("loading");
+  loading.hidden=false;
+  loading.className="failure";
+  loading.textContent=e.message;
+  console.error(e);
+});

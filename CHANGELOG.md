@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0
 
 - Fit a tubular mesh to a limb from skin weights and sample the opening and cross sections.
 - Drive bone bands or simulate a detailed knit with sliding grips, self-contact and sleeping.
