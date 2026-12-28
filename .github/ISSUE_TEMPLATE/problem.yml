@@ -1,0 +1,29 @@
+name: Report a problem
+description: A fit, motion, tear or lab result differs from what you expect
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use a generated sleeve or a small example you can share. Omit private meshes, captures,
+        textures and machine paths. For a security concern follow SECURITY.md.
+  - type: input
+    id: revision
+    attributes:
+      label: Tactile commit and environment
+      description: Include Rust version and platform. For the lab include browser and graphics device.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to reproduce it
+      description: Include units, resolution, grip settings, tick count and the motion or command.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What you expected and what happened
+      description: For timing changes include the build profile, hardware, number of pieces and worker count.
+    validations:
+      required: true

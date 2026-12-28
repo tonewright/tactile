@@ -1,0 +1,15 @@
+name: Suggest a change
+description: A use case for fitting, interaction, simulation or the lab
+body:
+  - type: textarea
+    id: use
+    attributes:
+      label: What would you like to do?
+      description: Describe your inputs and the result your application needs. Leave out private assets.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: How could we demonstrate it?
+      description: Suggest a synthetic example and any accuracy or frame budget requirements.

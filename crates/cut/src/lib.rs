@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 stringwright
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! A pulled piece as it is cut (docs/PULLED-PIECES.md): what the bake writes, a mesh's skeleton carries and a frame runs.
+//! Sampled limb sections, band bindings and the digest shared by fitting and runtime code.
 
 use contour_math::{add, scale, Vec3};
 

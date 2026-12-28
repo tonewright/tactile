@@ -1,9 +1,10 @@
 [package]
 name = "tactile-lab"
-description = "Interactive knit specimen and native motion benchmark"
+description = "Interactive knit specimen and native motion benchmarks"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
 repository.workspace = true
 publish = false
 

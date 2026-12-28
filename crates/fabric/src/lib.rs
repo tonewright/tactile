@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: 2026 stringwright
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Knit fabric worn round a limb, simulated (docs/FABRIC-FOLDS.md): it stretches, bends, weighs, grips the skin it is
-//! drawn tight on, slides once pushed past that grip, and lies on itself where it bunches. Lengths are metres, forces
-//! newtons, times seconds.
+//! Simulate a fitted knit tube with stretch, bending, grip and contact between folds.
+//! Lengths are in metres, forces in newtons and times in seconds.
 
 #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
 mod wasm;

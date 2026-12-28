@@ -41,3 +41,8 @@ pub fn sleeve(fine: bool, grip: f32) -> Garment {
 #[cfg(target_arch = "wasm32")]
 mod browser;
 pub mod specimen;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../README.md")]
+#[doc = include_str!("../../../docs/INTEGRATION.md")]
+mod guides {}

@@ -1,8 +1,7 @@
 // SPDX-FileCopyrightText: 2026 stringwright
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! What a piece pulled along a limb is made of (docs/PULLED-PIECES.md decisions 1 to 4): its limb, found from its
-//! weights and never from a name, its opening, the section of the limb it lies on, and the bands it is cut into.
+//! Find a limb from skin weights, locate an opening and fit cross sections and bone bands to a mesh.
 
 mod bands;
 mod limb;
