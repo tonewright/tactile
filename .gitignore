@@ -4,4 +4,20 @@
 *.bin
 *.html.local
 *.surface
-Tactile-local.html
+
+# Local builds, specimen bindings and profiling output
+Tactile*.html
+*.wasm
+*.glb
+*.gltf
+*.blend
+*.obj
+*.exr
+*.dds
+*.log
+node_modules/
+__pycache__/
+.env
+.env.*
+*.pem
+*.key

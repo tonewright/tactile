@@ -1,1 +1,1 @@
-Read [CLAUDE.md](CLAUDE.md) for the repository guide.
+Read [CLAUDE.md](CLAUDE.md) for the repository guide shared by all agents.

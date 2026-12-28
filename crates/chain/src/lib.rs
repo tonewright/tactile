@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: 2026 stringwright
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Bands of fabric along a limb stepped as elastic knit: links that resist only stretch and close to a pitch, skin that
-//! grips then slips, a hand on the opening and the fabric's own pull home (docs/PULLED-PIECES.md decision 5). Places are
-//! metres along the limb from its upper end.
+//! Move a chain of elastic knit bands along a limb with sliding friction and recovery.
+//! Distances are in metres from the upper end of the limb.
 
 /// How a fabric moves along a limb; lengths in metres, rates in hertz, accelerations in metres a second squared.
 #[derive(Clone, Copy, Debug, PartialEq)]

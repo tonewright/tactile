@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: 2026 stringwright
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! A grab of what a body draws (docs/TOUCHED-BY-POINTER.md): where the pointer's move carries the point it holds, seen
-//! through the camera's rows, and the measures of a pinch. A place on screen is a share of the window, 0 to 1 from its
-//! top left corner.
+//! Project pointer motion through a camera to a point on a surface or limb.
+//! Screen coordinates range from 0 to 1 from the top left of the window.
 
 mod carried;
 

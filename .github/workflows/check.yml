@@ -16,6 +16,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  repository:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: python3 tools/check_public.py
+      - uses: taiki-e/install-action@3328af5eba544895bc817bd4df6191f8fe3e88b6
+        with:
+          tool: cargo-deny
+      - run: cargo deny --locked check
+
   library:
     strategy:
       fail-fast: false
@@ -25,16 +38,12 @@ jobs:
     timeout-minutes: 15
     env:
       RUSTDOCFLAGS: -D warnings
-      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+      GIT_TERMINAL_PROMPT: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - run: rustup show active-toolchain
-      - uses: ./.github/actions/contour
-        with:
-          client-id: ${{ vars.DEPENDENCIES_APP_CLIENT_ID }}
-          private-key: ${{ secrets.DEPENDENCIES_APP_PRIVATE_KEY }}
       - run: cargo fmt --all -- --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace

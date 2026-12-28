@@ -36,21 +36,31 @@ bundle = swatches(args.swatches) if args.swatches else None
 here = Path(__file__).resolve().parent
 os.chdir(here.parent)
 target = Path(os.environ.get("CARGO_TARGET_DIR", "target"))
-# Set the feature only for the lab target, leaving other Cargo consumers alone.
+# Rust panic locations can embed the build machine's home directory in the distributed page.
 build_env = os.environ.copy()
-flags = "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS"
-feature = "-simd128" if args.scalar else "+simd128"
-if "CARGO_ENCODED_RUSTFLAGS" in build_env:
-    flags = "CARGO_ENCODED_RUSTFLAGS"
-    sep = "\x1f"
+encoded = "CARGO_ENCODED_RUSTFLAGS"
+target_flags = "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS"
+if encoded in build_env:
+    flags = list(filter(None, build_env[encoded].split("\x1f")))
 else:
-    if "RUSTFLAGS" in build_env:
-        flags = "RUSTFLAGS"
-    sep = " "
-build_env[flags] = sep.join(filter(None, (build_env.get(flags), "-C", f"target-feature={feature}")))
+    flags = build_env.get("RUSTFLAGS", build_env.get(target_flags, "")).split()
+feature = "-simd128" if args.scalar else "+simd128"
+flags.extend(["-C", f"target-feature={feature}"])
+cargo_home = build_env.get("CARGO_HOME") or str(Path.home() / ".cargo")
+prefixes = {}
+for root, label in [(str(here.parent), "tactile"), (cargo_home, "cargo")]:
+    path = Path(root)
+    for prefix in (root, str(path.absolute()), str(path.resolve())):
+        if Path(prefix).is_absolute():
+            prefixes[prefix] = label
+flags.extend(f"--remap-path-prefix={prefix}={label}" for prefix, label in prefixes.items())
+build_env[encoded] = "\x1f".join(flags)
 subprocess.run(["cargo", "build", "--locked", "--release", "--target",
                 "wasm32-unknown-unknown", "-p", "tactile-lab"], check=True, env=build_env)
 binary = target / "wasm32-unknown-unknown/release/tactile_lab.wasm"
+wasm = binary.read_bytes()
+if any(prefix.encode("utf-8") in wasm for prefix in prefixes):
+    raise RuntimeError("The Wasm module still contains a local build path")
 html = (here / "lab.html").read_text(encoding="utf-8")
 runtime = ["motion.js"] + (["mesh.js"] if parts else [])
 html = html.replace("{{runtime}}", "\n".join((here / script).read_text(encoding="utf-8") for script in runtime))
@@ -94,5 +104,5 @@ if parts:
     payload = "const fitted=" + json.dumps(parts) + ",bundle=" + json.dumps(bundle).replace("<", "\\u003c") + ";"
     html = html.replace("<script>const binary=", "<script>" + payload + "</script><script>const binary=")
 out = target / ("Tactile-local.html" if parts else "Tactile.html")
-out.write_text(html.replace("{{wasm}}", encode(binary)), encoding="utf-8")
+out.write_text(html.replace("{{wasm}}", base64.b64encode(wasm).decode("ascii")), encoding="utf-8")
 print(out.resolve())
