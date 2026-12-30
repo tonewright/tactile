@@ -62,4 +62,4 @@ Use a short commit subject such as `fix(fabric): release a stationary pinch`.
 
 Use synthetic fixtures you can redistribute. Keep fitted inputs, textures, private screenshots and
 generated bundles out of Git and out of issues. For a sensitive report, see [Security](SECURITY.md).
-Participation follows the [code of conduct](CODE_OF_CONDUCT.md).
+Participation follows the [code of conduct](https://github.com/tonewright/.github/blob/main/CODE_OF_CONDUCT.md).

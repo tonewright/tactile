@@ -117,6 +117,6 @@ Start with Light for several pieces. Test Fine alongside your renderer before bu
 ## Project
 
 [Documentation](DECISIONS.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) ·
-[Code of conduct](CODE_OF_CONDUCT.md) · [Security](SECURITY.md) · [Credits](NOTICES.md)
+[Code of conduct](https://github.com/tonewright/.github/blob/main/CODE_OF_CONDUCT.md) · [Security](SECURITY.md) · [Credits](NOTICES.md)
 
 Licensed under [GPL-3.0-or-later](LICENSE).
