@@ -4,6 +4,10 @@ Start with the [repository guide](CLAUDE.md) and [design](docs/DESIGN.md). Insta
 rustup. The repository pins Rust 1.95.0. All tests use generated data. The lab also needs Python 3 and
 the WebAssembly target. The JavaScript checks run with Node.js 22.
 
+For a fit or motion problem, include the revision, Rust version, platform, units, resolution, grip
+settings, tick count and motion. For the lab, add the browser and GPU. Compare solver changes on the
+same generated input and report timing and motion differences.
+
 ## Checks
 
 During development, run the tests for the crate you changed, for example `cargo test --locked -p tactile-fabric`.
