@@ -14,6 +14,17 @@ tactile-touch = { git = "https://github.com/tonewright/tactile", tag = "v0.1.0" 
 tactile-tear = { git = "https://github.com/tonewright/tactile", tag = "v0.1.0" }
 ```
 
+## Estimating support
+
+For one upright garment without measured rings, pass Z-up rest points in metres to
+`Upright::measure`. This checks a height of 50–1500 mm and a width and depth no larger
+than that height. Use `top()` for the first highest vertex. Call `limb(faces)` before
+offering a free grab. It requires the same closed sections as `WearFit` and checks
+index bounds and the cut budget. The estimate samples 25 levels, including the ends.
+At each level it takes points within one level spacing and uses the smaller horizontal
+radius, at least 3 mm, to seed 16 directions. The original triangles refine the support.
+Rebuild after a rest shape edit. This fallback does not measure skin clearance.
+
 ## Grab and release
 
 ```rust

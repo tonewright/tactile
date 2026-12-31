@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Estimate a support for a Z-up garment without a measured body using `Upright`.
+
 - Fit a measured cuff position and its linked trim to an upright garment with `WearFit`.
   Preserve the opening, transport surface frames and keep the lower end anchored.
 - Bind a separate contact surface and drive the whole opening at 120 Hz with

@@ -5,7 +5,9 @@
 mod motion;
 mod profile;
 mod trim;
+mod upright;
 pub use motion::WearMotion;
+pub use upright::Upright;
 #[cfg(test)]
 mod tests;
 

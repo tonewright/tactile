@@ -7,7 +7,8 @@ use std::f32::consts::TAU;
 
 const RAYS: usize = 64;
 const PITCH: f32 = 0.006;
-const MIN_RADIUS: f32 = 0.003;
+pub(super) const MIN_RADIUS: f32 = 0.003;
+pub(super) const HEIGHT_M: std::ops::RangeInclusive<f32> = 0.05..=1.5;
 const MAX_CUTS: usize = 1_000_000;
 type XY = [f32; 2];
 type Segment = [XY; 2];
@@ -123,7 +124,7 @@ impl Profile {
         let top = points.iter().map(|p| p[2]).fold(f32::NEG_INFINITY, f32::max);
         let bottom = points.iter().map(|p| p[2]).fold(f32::INFINITY, f32::min);
         let length = top - bottom;
-        if !(0.05..=1.5).contains(&length) {
+        if !HEIGHT_M.contains(&length) {
             return Err(WearError::NotTube);
         }
         let rows = (length / PITCH).ceil() as usize;
