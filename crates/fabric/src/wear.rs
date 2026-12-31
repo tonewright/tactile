@@ -139,12 +139,14 @@ impl WearFit {
     /// Excess length gathers below the welt. The lower fifth remains anchored
     /// on long garments so a foot cannot be dragged through the ankle.
     pub fn pose(&self, travel: f32, knit: Knit) -> Result<WearPose, WearError> {
-        if !knit.valid() || !self.accepts(travel) {
-            return Err(WearError::Input);
-        }
+        self.held(travel, knit)?.sample(self)
+    }
+
+    /// Reproduce the measured pose and retain its state for a free release.
+    pub fn held(&self, travel: f32, knit: Knit) -> Result<WearMotion, WearError> {
         let mut motion = self.motion(knit, travel)?;
         motion.replay(travel)?;
-        motion.sample(self)
+        Ok(motion)
     }
 
     fn project(&self, guide: &WearMotion) -> Result<WearPose, WearError> {
@@ -220,12 +222,12 @@ impl WearFit {
         // The mesh spans chords of the body between contact samples.
         // Estimate sagitta over a knee-sized (40 mm) bend.
         let chord = if self.has_body() { self.profile.span.powi(2) / (8. * 0.040) } else { 0. };
-        let r = reach + p.offset.max(-CLEARANCE * 0.5) + CLEARANCE + chord;
-        let at = [
-            rest[0] + blend * (to.centre[0] + r * x - rest[0]) + lift * x,
-            rest[1] + blend * (to.centre[1] + r * y - rest[1]) + lift * y,
-            self.profile.top - depth,
-        ];
-        (at, 1. + blend * (reach / from.reach(p.turn) - 1.) + lift / from.reach(p.turn))
+        // Follow the support for the full axial step. Blending XY in world
+        // space cuts through a bent knee while the clearance ramps up.
+        let authored = rest_radius - self.profile.floor(d).reach(p.turn);
+        let allowance = p.offset.max(-CLEARANCE * 0.5) + CLEARANCE + chord;
+        let r = reach + authored + blend * (allowance - authored) + lift;
+        let at = [to.centre[0] + r * x, to.centre[1] + r * y, self.profile.top - depth];
+        (at, r / rest_radius.max(1e-6))
     }
 }

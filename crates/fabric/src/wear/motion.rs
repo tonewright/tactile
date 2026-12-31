@@ -113,9 +113,14 @@ impl WearMotion {
         self.rows[0].z - self.welt
     }
 
+    /// Whether a surface uses this exact contact profile and rest geometry.
+    pub fn supports(&self, fit: &WearFit) -> bool {
+        Arc::ptr_eq(&self.profile, &fit.profile)
+    }
+
     /// Sample a surface bound to this motion, without advancing it.
     pub fn sample(&self, fit: &WearFit) -> Result<WearPose, WearError> {
-        if !Arc::ptr_eq(&self.profile, &fit.profile) {
+        if !self.supports(fit) {
             return Err(WearError::Detached);
         }
         fit.project(self)

@@ -156,6 +156,7 @@ An unsupported span or a distant detail returns `WearError::Detached`.
 
 Check `accepts_knit(travel, knit)` before committing a distance. For a reproducible
 held pose, `pose` replays a pull from rest at up to 0.36 m/s and holds for 100 ms.
+To release that same pose, obtain `fit.held(travel, knit)` and tick it with `None`.
 For interactive use, create `fit.motion(knit, maximum_travel)` once. Advance one
 120 Hz tick per `tick(Some(distance))` using absolute metres. Continue with
 `tick(None)` after release. Sample the garment and trim from that same clock and

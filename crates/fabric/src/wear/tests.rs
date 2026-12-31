@@ -168,3 +168,18 @@ fn pendant_ends_move_without_lifting_the_seam() {
     }
     assert!(lift > 1e-6);
 }
+
+#[test]
+fn short_steps_follow_the_centreline_even_during_contact_ramp() {
+    let (mut points, faces) = tube();
+    for p in &mut points {
+        p[0] -= 0.4 * p[2];
+    }
+    let fit = WearFit::new(&points, &faces).unwrap();
+    let pose = fit.pose(0.009, STOCKING).unwrap();
+    let centre = (pose.points[32].at[0] + pose.points[48].at[0]) * 0.5;
+    assert!((centre - 0.44 * (0.015 + 0.009)).abs() < 0.0003);
+    let held = fit.held(0.009, STOCKING).unwrap();
+    assert_eq!(held.sample(&fit).unwrap().points, pose.points);
+    assert!(!held.supports(&WearFit::new(&points, &faces).unwrap()));
+}
