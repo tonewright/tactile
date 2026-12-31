@@ -51,6 +51,9 @@ struct Anchor {
 
 const IDENTITY: [P; 3] = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
 const DETAIL_REACH: f32 = 0.024; // allowance in metres for raised embroidery and eyelets
+const ANCHOR_GAP: f32 = 0.003; // at least one seam must meet the shell within 3 mm
+const FOLD_PITCH: f32 = 0.055; // metres of rest fabric per ridge
+const CONTACT_RAMP: f32 = 0.018; // introduce the contact allowance over 18 mm of travel
 const CLEARANCE: f32 = 0.0015; // keep the chords of the rendered mesh outside the sampled shell
 
 impl WearFit {
@@ -89,21 +92,28 @@ impl WearFit {
             return Err(WearError::Geometry);
         }
         let detail = Self::bind(self.profile.clone(), points)?;
-        if detail
-            .points
-            .iter()
-            .any(|a| a.depth < -CLEARANCE || a.depth > self.profile.length * 0.25 || a.offset.abs() > DETAIL_REACH)
+        if !detail.points.iter().any(|a| a.offset.abs() <= ANCHOR_GAP)
+            || detail
+                .points
+                .iter()
+                .any(|a| a.depth < -CLEARANCE || a.depth > self.profile.length * 0.25 || a.offset.abs() > DETAIL_REACH)
         {
             return Err(WearError::Detached);
         }
         Ok(detail)
     }
 
+    /// Whether this travel in metres leaves room for a pinned lower edge.
+    /// Hosts can check a measured edit without materialising a pose.
+    pub fn accepts(&self, travel: f32) -> bool {
+        (0.0..self.profile.length).contains(&travel)
+    }
+
     /// Set travel in metres without accumulating previous deformations.
     /// Excess length gathers below the welt. The lower fifth remains anchored
     /// on long garments so a foot cannot be dragged through the ankle.
     pub fn pose(&self, travel: f32, knit: Knit) -> Result<WearPose, WearError> {
-        if !knit.valid() || !(0.0..self.profile.length).contains(&travel) {
+        if !knit.valid() || !self.accepts(travel) {
             return Err(WearError::Input);
         }
         let guide = Guide::new(&self.profile, travel, knit);
@@ -128,11 +138,12 @@ impl WearFit {
                             - a.reach(p.turn);
                         delta.atan2(h)
                     };
+                    let before = slope(p.depth);
                     let b = guide.place(p, p.depth + h).0;
                     let dr = (b[0] - at[0]) * p.radial[0] + (b[1] - at[1]) * p.radial[1];
                     let dz = at[2] - b[2];
-                    strain = strain.max(dr.hypot(dz) * slope(p.depth).cos() * (1. + knit.worn_along) / h - 1.);
-                    let (s, c) = (dr.atan2(dz) - slope(p.depth)).sin_cos();
+                    strain = strain.max(dr.hypot(dz) * before.cos() * (1. + knit.worn_along) / h - 1.);
+                    let (s, c) = (dr.atan2(dz) - before).sin_cos();
                     let [x, y] = p.radial;
                     [
                         [1. + (c - 1.) * x * x, (c - 1.) * x * y, -s * x],
@@ -187,14 +198,13 @@ impl<'a> Guide<'a> {
         // Positive relief only. Conserve longitudinal order while allowing
         // the compressed material to fold outwards below the attached trim.
         let compression = self.travel / (self.end - self.welt);
-        let period = 0.055; // metres of rest fabric per ridge
-        let phase = TAU * (d - self.welt) / period;
+        let phase = TAU * (d - self.welt) / FOLD_PITCH;
         let relief = if t == 0. {
             0.
         } else {
             self.thickness * (1. - phase.cos()) * compression * (1. + self.gather) * (-t * 4.).exp()
         };
-        let blend = (shift / 0.018).min(1.);
+        let blend = (shift / CONTACT_RAMP).min(1.);
         let offset = p.offset.max(-CLEARANCE * 0.5);
         let r = reach + offset + CLEARANCE + relief;
         let [x, y] = p.radial;

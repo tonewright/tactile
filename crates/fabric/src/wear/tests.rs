@@ -58,3 +58,25 @@ fn reject_invalid_indices_non_tubes_and_distant_details() {
     assert!(matches!(fit.trim(&[[0.3, 0., 0.]]), Err(WearError::Detached)));
     assert!(matches!(fit.pose(f32::NAN, STOCKING), Err(WearError::Input)));
 }
+
+#[test]
+fn compression_folds_outside_the_support_and_never_moves_the_anchor() {
+    let (points, faces) = tube();
+    let fit = WearFit::new(&points, &faces).unwrap();
+    assert!(!fit.accepts(0.5));
+    assert!(matches!(fit.trim(&[[0.09, 0., 0.]]), Err(WearError::Detached)));
+    let pose = fit.pose(0.2, STOCKING).unwrap();
+    // Sample one meridian below the welt against the analytic taper.
+    let gap: Vec<_> = pose
+        .points
+        .iter()
+        .step_by(32)
+        .map(|p| {
+            let depth = -p.at[2];
+            p.at[0] - depth * 0.04 - (0.075 - depth * 0.06)
+        })
+        .collect();
+    let peaks = gap[6..22].windows(3).filter(|w| w[1] > w[0] && w[1] > w[2] && w[1] > 0.002).count();
+    assert!(peaks >= 2);
+    assert_eq!(pose.points.last().unwrap().at, *points.last().unwrap());
+}
