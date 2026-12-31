@@ -137,3 +137,19 @@ Apply each returned region to level zero at its origin, then filter the mip chai
 update. Keep the unfiltered base level for small openings. Clear both the surface and its texture to
 repair. The [lab shader](../preview/render.js) draws the surviving threads. A texture mark alone leaves
 the load path intact. The fitted lab also uses marks for laddering near physical splits.
+
+## Prescribed travel
+
+Use `WearFit::new` with the original triangle indices and Z-up rest positions in metres.
+The binding samples the authored shell at horizontal cuts. It needs one tube, an upper
+opening and enough closed sections down the limb. Bind again after a rest shape changes.
+
+For a separate lace panel or eyelets on the same opening, call `fit.trim(points)`.
+Only pass explicitly associated details. An unsupported span or a distant detail returns
+`WearError::Detached`. Sample both bindings with the same travel and knit, and publish
+both poses together. Travel must be nonnegative and shorter than the fitted length.
+
+`pose` is an absolute, kinematic preview. The opening follows the changing cross sections,
+then compressed fabric gathers below the welt. Positive radial relief approximates folds.
+The profile estimates contact from the garment itself. It cannot certify collision clearance
+against a separate body mesh. Use `Garment` for forces, slipping, rolling and tearing.

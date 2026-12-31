@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Fit a measured cuff position and its linked trim to an upright garment with `WearFit`.
+  Preserve the opening, transport surface frames and keep the lower end anchored.
+
 ## 0.1.0
 
 - Fit a tubular mesh to a limb from skin weights and sample the opening and cross sections.

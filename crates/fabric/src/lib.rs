@@ -21,7 +21,9 @@ mod limb;
 mod pinch;
 mod solver;
 mod tube;
+mod wear;
 mod weave;
+pub use wear::{WearError, WearFit, WearPose};
 #[cfg(not(target_arch = "wasm32"))]
 pub mod worker;
 
