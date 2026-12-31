@@ -15,6 +15,7 @@ type Segment = [XY; 2];
 pub(super) struct Profile {
     pub top: f32,
     pub length: f32,
+    pub span: f32,
     rings: Vec<Section>,
     skin: Vec<Section>,
 }
@@ -146,7 +147,18 @@ impl Profile {
                 previous.clone()
             })
             .collect();
-        Ok(Self { top, length, rings, skin: Vec::new() })
+        // A single width for the binding keeps seams and trim on the same
+        // field. Use the upper tail of triangle heights, excluding outliers.
+        let mut spans: Vec<_> = faces
+            .iter()
+            .map(|t| {
+                let [a, b, c] = t.map(|i| points[i as usize][2]);
+                a.max(b).max(c) - a.min(b).min(c)
+            })
+            .collect();
+        let rank = spans.len() * 95 / 100;
+        let span = (*spans.select_nth_unstable_by(rank, f32::total_cmp).1).clamp(0.004, 0.025);
+        Ok(Self { top, length, rings, skin: Vec::new(), span })
     }
 
     // A garment may cover only one limb of a complete body. Cast from

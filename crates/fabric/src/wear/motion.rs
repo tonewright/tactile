@@ -235,19 +235,58 @@ impl WearMotion {
         self.rows[i].r = r;
     }
 
-    pub(super) fn map(&self, d: f32) -> (f32, f32) {
-        if !self.touched || d >= self.end {
+    // Low-pass the solved displacements in material space before sampling
+    // a coarser triangle mesh. Never feed projected data back into physics.
+    pub(super) fn surface(&self) -> Surface<'_> {
+        let width = (self.profile.span / self.pitch).ceil().max(2.) as usize;
+        let last = self.rows.len() - 1;
+        let width = width.min(last);
+        let values = (0..=last)
+            .map(|i| {
+                // Reflect the material coordinates about each endpoint. A
+                // positive filter then preserves order and both exact anchors.
+                let mut weight = 0.;
+                let mut depth = 0.;
+                let mut lift = 0.;
+                for j in i..=i + 2 * width {
+                    let w = (width + 1 - j.abs_diff(i + width)) as f32;
+                    weight += w;
+                    if j < width {
+                        depth += w * (2. * self.rows[0].z - self.rows[width - j].z);
+                    } else if j > last + width {
+                        depth += w * (2. * self.end - self.rows[2 * last + width - j].z);
+                    } else {
+                        let row = self.rows[j - width];
+                        depth += w * row.z;
+                        lift += w * (row.r - self.radius(row.z)).max(0.);
+                    }
+                }
+                [depth / weight, lift / weight]
+            })
+            .collect();
+        Surface { motion: self, values }
+    }
+}
+
+pub(super) struct Surface<'a> {
+    pub motion: &'a WearMotion,
+    values: Vec<[f32; 2]>,
+}
+
+impl Surface<'_> {
+    pub fn map(&self, d: f32) -> (f32, f32) {
+        let m = self.motion;
+        if !m.touched || d >= m.end {
             return (d, 0.);
         }
-        if d <= self.welt {
-            return (d + self.travel(), 0.);
+        if d <= m.welt {
+            return (d + m.travel(), 0.);
         }
-        let u = (d - self.welt) / self.pitch;
-        let i = (u as usize).min(self.rows.len() - 2);
+        let u = (d - m.welt) / m.pitch;
+        let i = (u as usize).min(self.values.len() - 2);
         let t = (u - i as f32).min(1.);
-        let (a, b) = (self.rows[i], self.rows[i + 1]);
-        let z = a.z + (b.z - a.z) * t;
-        let lift = |p: Row| (p.r - self.radius(p.z)).max(0.);
-        (z, lift(a) * (1. - t) + lift(b) * t)
+        let (a, b) = (self.values[i], self.values[i + 1]);
+        let edge = u.min(self.values.len() as f32 - 1. - u).clamp(0., 1.);
+        (a[0] * (1. - t) + b[0] * t, edge * (a[1] * (1. - t) + b[1] * t))
     }
 }

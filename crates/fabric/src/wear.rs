@@ -149,18 +149,19 @@ impl WearFit {
 
     fn project(&self, guide: &WearMotion) -> Result<WearPose, WearError> {
         let knit = guide.knit;
+        let surface = guide.surface();
         let mut strain = 0f32;
         let points = self
             .points
             .iter()
             .map(|p| {
-                let (at, stretch) = self.place(guide, p, p.depth);
+                let (at, stretch) = self.place(&surface, p, p.depth);
                 strain = strain.max(stretch * (1. + knit.worn_round) - 1.);
                 let turn = if at == p.point {
                     IDENTITY
                 } else {
                     // Transport the authored frame by the change in meridian slope.
-                    let h = 0.001;
+                    let h = self.profile.span;
                     let slope = |d: f32| {
                         let a = guide.profile.sample(d);
                         let b = guide.profile.sample(d + h);
@@ -170,10 +171,11 @@ impl WearFit {
                             - a.reach(p.turn);
                         delta.atan2(h)
                     };
-                    let before = slope(p.depth);
-                    let b = self.place(guide, p, p.depth + h).0;
-                    let dr = (b[0] - at[0]) * p.radial[0] + (b[1] - at[1]) * p.radial[1];
-                    let dz = at[2] - b[2];
+                    let before = slope(p.depth - h * 0.5);
+                    let a = self.place(&surface, p, p.depth - h * 0.5).0;
+                    let b = self.place(&surface, p, p.depth + h * 0.5).0;
+                    let dr = (b[0] - a[0]) * p.radial[0] + (b[1] - a[1]) * p.radial[1];
+                    let dz = a[2] - b[2];
                     strain = strain.max(dr.hypot(dz) * before.cos() * (1. + knit.worn_along) / h - 1.);
                     let (s, c) = (dr.atan2(dz) - before).sin_cos();
                     let [x, y] = p.radial;
@@ -194,10 +196,10 @@ impl WearFit {
         }
         Ok(WearPose { points, strain })
     }
-    fn place(&self, guide: &WearMotion, p: &Anchor, d: f32) -> (P, f32) {
+    fn place(&self, guide: &motion::Surface<'_>, p: &Anchor, d: f32) -> (P, f32) {
         let (mut depth, mut lift) = guide.map(d);
         if let Some(pivot) = self.pivot {
-            let [dz, dr] = guide.tail.offset((d - pivot).max(0.));
+            let [dz, dr] = guide.motion.tail.offset((d - pivot).max(0.));
             depth += dz;
             lift += dr;
         }
@@ -215,7 +217,10 @@ impl WearFit {
         let to = self.profile.floor(depth);
         let reach = to.reach(p.turn);
         let blend = ((depth - d).abs() / CONTACT_RAMP).min(1.);
-        let r = reach + p.offset.max(-CLEARANCE * 0.5) + CLEARANCE;
+        // The mesh spans chords of the body between contact samples.
+        // Estimate sagitta over a knee-sized (40 mm) bend.
+        let chord = if self.has_body() { self.profile.span.powi(2) / (8. * 0.040) } else { 0. };
+        let r = reach + p.offset.max(-CLEARANCE * 0.5) + CLEARANCE + chord;
         let at = [
             rest[0] + blend * (to.centre[0] + r * x - rest[0]) + lift * x,
             rest[1] + blend * (to.centre[1] + r * y - rest[1]) + lift * y,
