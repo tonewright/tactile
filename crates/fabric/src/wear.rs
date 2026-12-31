@@ -171,6 +171,8 @@ struct Guide<'a> {
     end: f32,
     thickness: f32,
     gather: f32,
+    ramp: f32,
+    compression: f32,
 }
 
 impl<'a> Guide<'a> {
@@ -180,7 +182,32 @@ impl<'a> Guide<'a> {
         // interval even near the lower travel limit of a short sleeve.
         let welt = (profile.length * 0.19).min(remaining * 0.35);
         let end = profile.length - (profile.length * 0.2).min(remaining * 0.4);
-        Self { profile, travel, welt, end, thickness: knit.thick, gather: knit.grip.clamp(0.1, 1.) }
+        let compression = travel / (end - welt);
+        // A trapezoidal strain profile eases both ends into the compressed
+        // region. Limit its ramps so peak compression stays below one.
+        let ramp = (0.5 * (1. - compression)).clamp(0., 0.18);
+        Self {
+            profile,
+            travel,
+            welt,
+            end,
+            thickness: knit.thick,
+            gather: knit.grip.clamp(0.1, 1.),
+            ramp,
+            compression: compression / (1. - ramp),
+        }
+    }
+
+    fn shift(&self, t: f32) -> f32 {
+        // Integral of the remaining strain from this row to the anchor.
+        let remaining = if t < self.ramp {
+            1. - self.ramp - 0.5 * t * t / self.ramp
+        } else if t > 1. - self.ramp {
+            0.5 * (1. - t).powi(2) / self.ramp
+        } else {
+            1. - t - 0.5 * self.ramp
+        };
+        self.travel * (remaining / (1. - self.ramp))
     }
 
     fn place(&self, p: &Anchor, d: f32) -> (P, f32) {
@@ -191,18 +218,21 @@ impl<'a> Guide<'a> {
         if d >= self.end || self.travel == 0. {
             return (if d == p.depth { p.point } else { rest }, 1.);
         }
-        let t = ((d - self.welt) / (self.end - self.welt)).max(0.);
-        let shift = self.travel * (1. - t);
+        let t = ((d - self.welt) / (self.end - self.welt)).clamp(0., 1.);
+        let shift = self.shift(t);
         let to = self.profile.sample(d + shift);
         let reach = to.reach(p.turn);
         // Positive relief only. Conserve longitudinal order while allowing
         // the compressed material to fold outwards below the attached trim.
-        let compression = self.travel / (self.end - self.welt);
-        let phase = TAU * (d - self.welt) / FOLD_PITCH;
         let relief = if t == 0. {
             0.
         } else {
-            self.thickness * (1. - phase.cos()) * compression * (1. + self.gather) * (-t * 4.).exp()
+            // Stagger the ridges around a curved limb according to how far
+            // the centreline moved along this ray. Seam duplicates agree.
+            let bend = (to.centre[0] - from.centre[0]) * p.radial[0] + (to.centre[1] - from.centre[1]) * p.radial[1];
+            let rise = ((d - self.welt) / FOLD_PITCH).min(1.);
+            let phase = TAU * (d - self.welt) / FOLD_PITCH + rise * (bend / FOLD_PITCH).atan();
+            self.thickness * (1. - phase.cos()) * self.compression * (1. + self.gather) * (-t * 3.).exp()
         };
         let blend = (shift / CONTACT_RAMP).min(1.);
         let offset = p.offset.max(-CLEARANCE * 0.5);

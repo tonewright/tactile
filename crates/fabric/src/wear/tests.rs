@@ -60,6 +60,28 @@ fn reject_invalid_indices_non_tubes_and_distant_details() {
 }
 
 #[test]
+fn compression_eases_in_at_the_band_and_out_at_the_anchor() {
+    let (points, faces) = tube();
+    let fit = WearFit::new(&points, &faces).unwrap();
+    for travel in [0.02, 0.08, 0.2, 0.45] {
+        let guide = Guide::new(&fit.profile, travel, STOCKING);
+        let step = (guide.end - guide.welt) / 1000.;
+        let mut previous = guide.shift(0.);
+        assert_eq!(previous, travel);
+        for i in 1..=1000 {
+            let shift = guide.shift(i as f32 / 1000.);
+            let shortening = previous - shift;
+            assert!((0. ..step).contains(&shortening));
+            if i == 1 || i == 1000 {
+                assert!(shortening < 0.1 * step);
+            }
+            previous = shift;
+        }
+        assert_eq!(previous, 0.);
+    }
+}
+
+#[test]
 fn compression_folds_outside_the_support_and_never_moves_the_anchor() {
     let (points, faces) = tube();
     let fit = WearFit::new(&points, &faces).unwrap();
