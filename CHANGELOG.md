@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Estimate a support for a Z-up garment without a measured body using `Upright`.
+- Report `WearError::InUse` when binding a body after trim or motion shares the fit.
+- Fit a measured cuff position and its linked trim to an upright garment with `WearFit`.
+  Preserve the opening, transport surface frames and keep the lower end anchored.
+- Bind a separate contact surface and drive the whole opening at 120 Hz with
+  `WearMotion`. Sample held, released and attached surfaces on one clock.
+
 ## 0.1.0
 
 - Fit a tubular mesh to a limb from skin weights and sample the opening and cross sections.

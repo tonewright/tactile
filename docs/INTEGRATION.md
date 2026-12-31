@@ -14,6 +14,21 @@ tactile-touch = { git = "https://github.com/tonewright/tactile", tag = "v0.1.0" 
 tactile-tear = { git = "https://github.com/tonewright/tactile", tag = "v0.1.0" }
 ```
 
+The [support estimator](#estimating-support) and [prescribed travel](#prescribed-travel)
+require a revision newer than v0.1.0 that exports `Upright` and `WearFit`. For these APIs,
+replace each `tag` with `rev` and the same full commit ID from that revision.
+
+## Estimating support
+
+For one upright garment without measured rings, pass Z-up rest points in metres to
+`Upright::measure`. This checks a height of 50–1500 mm and a width and depth no larger
+than that height. Use `top()` for the first highest vertex. Call `limb(faces)` before
+offering a free grab. It requires the same closed sections as `WearFit` and checks
+index bounds and the cut budget. The estimate samples 25 levels, including the ends.
+At each level it takes points within one level spacing and uses the smaller horizontal
+radius, at least 3 mm, to seed 16 directions. The original triangles refine the support.
+Rebuild after a rest shape edit. This fallback does not measure skin clearance.
+
 ## Grab and release
 
 ```rust
@@ -137,3 +152,30 @@ Apply each returned region to level zero at its origin, then filter the mip chai
 update. Keep the unfiltered base level for small openings. Clear both the surface and its texture to
 repair. The [lab shader](../preview/render.js) draws the surviving threads. A texture mark alone leaves
 the load path intact. The fitted lab also uses marks for laddering near physical splits.
+
+## Prescribed travel
+
+Use `WearFit::new` with the original triangle indices and Z-up rest positions in metres.
+The binding samples the authored shell at horizontal cuts. It needs one tube, an upper
+opening and enough closed sections down the limb. Bind again after a rest shape changes.
+
+Call `fit.bind_body(points, faces)` for each candidate body in the same rest pose
+before binding trim or creating a motion. A shared fit returns `WearError::InUse`
+until you drop the trim and motion. An exclusive fit returns false for insufficient
+coverage and rejects a second match with `WearError::Ambiguous`.
+Check `has_body()` if measured support is required.
+Uncovered sections use the fitted shell. A sampled surface cannot guarantee triangle
+clearance. Rebuild the binding when the body, garment shape or visibility changes.
+
+Use `fit.trim(points)` for sewn details or `fit.trim_mesh(points, faces)` for a
+decoration that may have two hanging ends. Only pass explicitly associated details.
+An unsupported span or a distant detail returns `WearError::Detached`.
+
+Check `accepts_knit(travel, knit)` before committing a distance. For a reproducible
+held pose, `pose` replays a pull from rest at up to 0.36 m/s and holds for 100 ms.
+To release that same pose, obtain `fit.held(travel, knit)` and tick it with `None`.
+For interactive use, create `fit.motion(knit, maximum_travel)` once. Advance one
+120 Hz tick per `tick(Some(distance))` using absolute metres. Continue with
+`tick(None)` after release. Sample the garment and trim from that same clock and
+publish them together. Sampling does not advance time. Use `Garment` for a local
+pinch, rolling the opening over itself or tearing the knit.
