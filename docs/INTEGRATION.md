@@ -14,6 +14,10 @@ tactile-touch = { git = "https://github.com/tonewright/tactile", tag = "v0.1.0" 
 tactile-tear = { git = "https://github.com/tonewright/tactile", tag = "v0.1.0" }
 ```
 
+The [support estimator](#estimating-support) and [prescribed travel](#prescribed-travel)
+require a revision newer than v0.1.0 that exports `Upright` and `WearFit`. For these APIs,
+replace each `tag` with `rev` and the same full commit ID from that revision.
+
 ## Estimating support
 
 For one upright garment without measured rings, pass Z-up rest points in metres to
@@ -156,8 +160,10 @@ The binding samples the authored shell at horizontal cuts. It needs one tube, an
 opening and enough closed sections down the limb. Bind again after a rest shape changes.
 
 Call `fit.bind_body(points, faces)` for each candidate body in the same rest pose
-before binding trim. It returns false for insufficient coverage and rejects a second
-match with `WearError::Ambiguous`. Check `has_body()` if measured support is required.
+before binding trim or creating a motion. A shared fit returns `WearError::InUse`
+until you drop the trim and motion. An exclusive fit returns false for insufficient
+coverage and rejects a second match with `WearError::Ambiguous`.
+Check `has_body()` if measured support is required.
 Uncovered sections use the fitted shell. A sampled surface cannot guarantee triangle
 clearance. Rebuild the binding when the body, garment shape or visibility changes.
 

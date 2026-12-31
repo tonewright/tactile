@@ -108,6 +108,19 @@ fn compression_folds_outside_the_support_and_never_moves_the_anchor() {
 }
 
 #[test]
+fn shared_support_cannot_change_until_trim_and_motion_are_dropped() {
+    let (points, faces) = tube();
+    let mut fit = WearFit::new(&points, &faces).unwrap();
+    let trim = fit.trim(&points[..96]).unwrap();
+    assert_eq!(fit.bind_body(&points, &faces), Err(WearError::InUse));
+    let motion = fit.motion(STOCKING, 0.1).unwrap();
+    drop(trim);
+    assert_eq!(fit.bind_body(&points, &faces), Err(WearError::InUse));
+    drop(motion);
+    assert!(fit.bind_body(&points, &faces).unwrap());
+}
+
+#[test]
 fn separate_contact_surface_tracks_radius_and_rejects_ambiguity() {
     let (points, faces) = tube();
     let mut fit = WearFit::new(&points, &faces).unwrap();

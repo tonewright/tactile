@@ -23,17 +23,35 @@ pub enum WearError {
     Geometry,
     /// Insufficient closed sections along the upright limb.
     NotTube,
-    /// The proposed detail does not lie on this cuff.
+    /// The detail is too far from the cuff or the surface belongs to another motion.
     Detached,
     /// Two candidate surfaces match the same garment.
     Ambiguous,
     /// The garment exceeds the section sampling budget.
     Budget,
+    /// Another binding or motion still uses the support being changed.
+    InUse,
     /// Invalid travel or knit parameters.
     Input,
 }
 
-/// An immutable binding to an upright, Z-up tube, measured in metres.
+impl std::fmt::Display for WearError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Geometry => "Missing or invalid mesh geometry.",
+            Self::NotTube => "Insufficient upright tube sections.",
+            Self::Detached => "Surface does not belong to this cuff.",
+            Self::Ambiguous => "Multiple body surfaces match the garment.",
+            Self::Budget => "Section sampling limit exceeded.",
+            Self::InUse => "Bind the body before attaching trim or starting motion.",
+            Self::Input => "Invalid travel or knit parameters.",
+        })
+    }
+}
+
+impl std::error::Error for WearError {}
+
+/// A binding to an upright, Z-up tube, measured in metres.
 /// Bind once for a rest shape. A different shape needs a new binding.
 pub struct WearFit {
     profile: Arc<Profile>,
@@ -72,8 +90,9 @@ impl WearFit {
 
     /// Try a body mesh before binding trim. Return false for a surface
     /// without enough matching sections. Multiple matches are ambiguous.
+    /// Returns [WearError::InUse] while trim or motion shares the support.
     pub fn bind_body(&mut self, points: &[P], faces: &[[u32; 3]]) -> Result<bool, WearError> {
-        let profile = Arc::get_mut(&mut self.profile).ok_or(WearError::Input)?;
+        let profile = Arc::get_mut(&mut self.profile).ok_or(WearError::InUse)?;
         match profile.support(points, faces) {
             Ok(_) => Ok(true),
             Err(WearError::NotTube) => Ok(false),
