@@ -16,6 +16,24 @@ and sleeping. Its authored-to-simulated mapping is reused. Keep fitting off the 
 mapping and uploading sleeping pieces. The current two models share geometric meaning and differ
 in what motion they can reproduce. A chain cannot express an outward pinch.
 
+## Whole-opening motion
+
+For an upright pull, `WearMotion` reduces each material row to a depth and radius.
+It integrates inertia and gravity with implicit local corrections for nonlinear stretch
+along and around the limb, bending and contact. Skin friction holds up to the static
+limit and uses the sliding coefficient after breakaway. Nonadjacent rows maintain a
+layer of axial separation. This approximation excludes inversion and overhanging folds.
+All angles share one radial lift and axial displacement. The section contours retain
+the angular shape of the support. A small-angle hinge estimates the motion of paired
+ribbon ends, with the crossings carried by the band.
+
+The assumed band width, anchor, replay speed, ribbon length and preset material
+constants need measurement on a physical sample. Compare the order of gathering,
+the hold and the residual displacement after release against a fixed-camera recording.
+Use marked rows and a scale to assess displacement and a force measurement to
+calibrate friction. A recorded removal that turns the cuff inside out exercises a
+different boundary condition.
+
 ## Performance is part of the interface
 
 Measure fitting once, then step, output mapping, upload, draw, and the time from input to visible motion

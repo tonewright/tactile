@@ -60,25 +60,29 @@ fn reject_invalid_indices_non_tubes_and_distant_details() {
 }
 
 #[test]
-fn compression_eases_in_at_the_band_and_out_at_the_anchor() {
+fn held_opening_releases_under_load_and_replays_at_shared_ticks() {
     let (points, faces) = tube();
     let fit = WearFit::new(&points, &faces).unwrap();
-    for travel in [0.02, 0.08, 0.2, 0.45] {
-        let guide = Guide::new(&fit.profile, travel, STOCKING);
-        let step = (guide.end - guide.welt) / 1000.;
-        let mut previous = guide.shift(0.);
-        assert_eq!(previous, travel);
-        for i in 1..=1000 {
-            let shift = guide.shift(i as f32 / 1000.);
-            let shortening = previous - shift;
-            assert!((0. ..step).contains(&shortening));
-            if i == 1 || i == 1000 {
-                assert!(shortening < 0.1 * step);
-            }
-            previous = shift;
+    let mut a = fit.motion(STOCKING, 0.2).unwrap();
+    let mut b = fit.motion(STOCKING, 0.2).unwrap();
+    for frame in 0..72 {
+        let drive = |tick: usize| (tick < 72).then_some((tick as f32 * 0.003).min(0.18));
+        for tick in frame * 2..frame * 2 + 2 {
+            a.tick(drive(tick)).unwrap();
+            a.sample(&fit).unwrap();
         }
-        assert_eq!(previous, 0.);
+        for tick in frame * 2..frame * 2 + 2 {
+            b.tick(drive(tick)).unwrap();
+        }
+        assert_eq!(a.sample(&fit).unwrap().points, b.sample(&fit).unwrap().points);
+        if frame == 35 {
+            assert!((a.travel() - 0.18).abs() < 1e-6)
+        }
     }
+    assert!(a.travel() < 0.18);
+    let at = a.travel();
+    assert_eq!(a.tick(Some(f32::NAN)), Err(WearError::Input));
+    assert_eq!(a.travel(), at);
 }
 
 #[test]
@@ -101,4 +105,66 @@ fn compression_folds_outside_the_support_and_never_moves_the_anchor() {
     let peaks = gap[6..22].windows(3).filter(|w| w[1] > w[0] && w[1] > w[2] && w[1] > 0.002).count();
     assert!(peaks >= 2);
     assert_eq!(pose.points.last().unwrap().at, *points.last().unwrap());
+}
+
+#[test]
+fn separate_contact_surface_tracks_radius_and_rejects_ambiguity() {
+    let (points, faces) = tube();
+    let mut fit = WearFit::new(&points, &faces).unwrap();
+    let remote: Vec<_> = points.iter().map(|p| [p[0] + 1., p[1], p[2]]).collect();
+    assert!(!fit.bind_body(&remote, &faces).unwrap());
+    let body: Vec<_> = points.iter().map(|p| [p[0] * 0.94, p[1] * 0.94, p[2]]).collect();
+    let shell = fit.pose(0.08, STOCKING).unwrap();
+    assert!(fit.bind_body(&body, &faces).unwrap());
+    assert!(fit.has_body());
+    assert_eq!(fit.bind_body(&body, &faces), Err(WearError::Ambiguous));
+    let worn = fit.pose(0.08, STOCKING).unwrap();
+    let x = worn.points[0].at[0];
+    assert!(x < shell.points[0].at[0] - 0.003);
+    assert!(x >= (0.075 - 0.08 * 0.06 + 0.08 * 0.04) * 0.94);
+    assert!(!fit.accepts_knit(0.479, STOCKING));
+    assert!(fit.pose(0.479, STOCKING).is_err());
+}
+
+#[test]
+fn grip_and_stiffness_change_the_held_and_released_response() {
+    let (points, faces) = tube();
+    let fit = WearFit::new(&points, &faces).unwrap();
+    let run = |knit| {
+        let mut m = fit.motion(knit, 0.2).unwrap();
+        for t in 0..96 {
+            m.tick(Some((t as f32 * 0.003).min(0.16))).unwrap();
+        }
+        let held = m.sample(&fit).unwrap();
+        for _ in 0..120 {
+            m.tick(None).unwrap();
+        }
+        (held, m.travel())
+    };
+    let (dry, at) = run(STOCKING);
+    let (smooth, slid) = run(Knit { grip: 0., slip: 0., ..STOCKING });
+    let (stiff, _) = run(Knit { bend: STOCKING.bend * 3., ..STOCKING });
+    assert_ne!(dry.points, smooth.points);
+    assert_ne!(dry.points, stiff.points);
+    assert!((at - slid).abs() > 1e-4);
+}
+
+#[test]
+fn pendant_ends_move_without_lifting_the_seam() {
+    let (points, faces) = tube();
+    let fit = WearFit::new(&points, &faces).unwrap();
+    let detail: Vec<_> = [0, 1, 2, 5, 6, 8, 5, 7, 8].into_iter().map(|i| points[i * 32]).collect();
+    let sewn = fit.trim(&detail).unwrap();
+    let swinging = fit.trim_mesh(&detail, &[[0, 1, 2], [3, 4, 5], [6, 7, 8]]).unwrap();
+    assert!(swinging.pivot.is_some());
+    let mut motion = fit.motion(STOCKING, 0.2).unwrap();
+    let mut lift = 0f32;
+    for t in 1..60 {
+        motion.tick(Some(t as f32 * 0.003)).unwrap();
+        let bound = motion.sample(&sewn).unwrap();
+        let free = motion.sample(&swinging).unwrap();
+        assert_eq!(bound.points[..3], free.points[..3]);
+        lift = lift.max(free.points[5].at[0] - bound.points[5].at[0]);
+    }
+    assert!(lift > 1e-6);
 }

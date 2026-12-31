@@ -2,7 +2,10 @@
 
 //! Prescribed whole-cuff travel. Unlike a free grab, the opening has an
 //! absolute destination and must replay identically without a time history.
+mod motion;
 mod profile;
+mod trim;
+pub use motion::WearMotion;
 #[cfg(test)]
 mod tests;
 
@@ -20,6 +23,8 @@ pub enum WearError {
     NotTube,
     /// The proposed detail does not lie on this cuff.
     Detached,
+    /// Two candidate surfaces match the same garment.
+    Ambiguous,
     /// The garment exceeds the section sampling budget.
     Budget,
     /// Invalid travel or knit parameters.
@@ -31,6 +36,7 @@ pub enum WearError {
 pub struct WearFit {
     profile: Arc<Profile>,
     points: Vec<Anchor>,
+    pivot: Option<f32>,
 }
 
 /// The original vertex order and maximum tensile strain of a prescribed pose.
@@ -52,7 +58,6 @@ struct Anchor {
 const IDENTITY: [P; 3] = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
 const DETAIL_REACH: f32 = 0.024; // allowance in metres for raised embroidery and eyelets
 const ANCHOR_GAP: f32 = 0.003; // at least one seam must meet the shell within 3 mm
-const FOLD_PITCH: f32 = 0.055; // metres of rest fabric per ridge
 const CONTACT_RAMP: f32 = 0.018; // introduce the contact allowance over 18 mm of travel
 const CLEARANCE: f32 = 0.0015; // keep the chords of the rendered mesh outside the sampled shell
 
@@ -61,6 +66,22 @@ impl WearFit {
     pub fn new(points: &[P], faces: &[[u32; 3]]) -> Result<Self, WearError> {
         let profile = Arc::new(Profile::new(points, faces)?);
         Self::bind(profile, points)
+    }
+
+    /// Try a body mesh before binding trim. Return false for a surface
+    /// without enough matching sections. Multiple matches are ambiguous.
+    pub fn bind_body(&mut self, points: &[P], faces: &[[u32; 3]]) -> Result<bool, WearError> {
+        let profile = Arc::get_mut(&mut self.profile).ok_or(WearError::Input)?;
+        match profile.support(points, faces) {
+            Ok(_) => Ok(true),
+            Err(WearError::NotTube) => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Whether a separate surface supplies the supported sections.
+    pub fn has_body(&self) -> bool {
+        self.profile.body_bound()
     }
 
     fn bind(profile: Arc<Profile>, points: &[P]) -> Result<Self, WearError> {
@@ -81,7 +102,7 @@ impl WearFit {
                 Ok(Anchor { point, depth, radial: [c, s], turn, offset: radius - sample.reach(turn) })
             })
             .collect::<Result<_, _>>()?;
-        Ok(Self { profile, points })
+        Ok(Self { profile, points, pivot: None })
     }
 
     /// Bind an explicitly associated cuff detail to this same material field.
@@ -109,6 +130,11 @@ impl WearFit {
         (0.0..self.profile.length).contains(&travel)
     }
 
+    /// Check the room needed for two free rows of this knit.
+    pub fn accepts_knit(&self, travel: f32, knit: Knit) -> bool {
+        knit.valid() && self.accepts(travel) && motion::layout(self.profile.length, travel, knit.thick).is_some()
+    }
+
     /// Set travel in metres without accumulating previous deformations.
     /// Excess length gathers below the welt. The lower fifth remains anchored
     /// on long garments so a foot cannot be dragged through the ankle.
@@ -116,15 +142,21 @@ impl WearFit {
         if !knit.valid() || !self.accepts(travel) {
             return Err(WearError::Input);
         }
-        let guide = Guide::new(&self.profile, travel, knit);
+        let mut motion = self.motion(knit, travel)?;
+        motion.replay(travel)?;
+        motion.sample(self)
+    }
+
+    fn project(&self, guide: &WearMotion) -> Result<WearPose, WearError> {
+        let knit = guide.knit;
         let mut strain = 0f32;
         let points = self
             .points
             .iter()
             .map(|p| {
-                let (at, stretch) = guide.place(p, p.depth);
+                let (at, stretch) = self.place(guide, p, p.depth);
                 strain = strain.max(stretch * (1. + knit.worn_round) - 1.);
-                let turn = if travel == 0. || p.depth >= guide.end {
+                let turn = if at == p.point {
                     IDENTITY
                 } else {
                     // Transport the authored frame by the change in meridian slope.
@@ -139,7 +171,7 @@ impl WearFit {
                         delta.atan2(h)
                     };
                     let before = slope(p.depth);
-                    let b = guide.place(p, p.depth + h).0;
+                    let b = self.place(guide, p, p.depth + h).0;
                     let dr = (b[0] - at[0]) * p.radial[0] + (b[1] - at[1]) * p.radial[1];
                     let dz = at[2] - b[2];
                     strain = strain.max(dr.hypot(dz) * before.cos() * (1. + knit.worn_along) / h - 1.);
@@ -162,85 +194,33 @@ impl WearFit {
         }
         Ok(WearPose { points, strain })
     }
-}
-
-struct Guide<'a> {
-    profile: &'a Profile,
-    travel: f32,
-    welt: f32,
-    end: f32,
-    thickness: f32,
-    gather: f32,
-    ramp: f32,
-    compression: f32,
-}
-
-impl<'a> Guide<'a> {
-    fn new(profile: &'a Profile, travel: f32, knit: Knit) -> Self {
-        let remaining = profile.length - travel;
-        // Reserve space for both the authored edge and a monotone compression
-        // interval even near the lower travel limit of a short sleeve.
-        let welt = (profile.length * 0.19).min(remaining * 0.35);
-        let end = profile.length - (profile.length * 0.2).min(remaining * 0.4);
-        let compression = travel / (end - welt);
-        // A trapezoidal strain profile eases both ends into the compressed
-        // region. Limit its ramps so peak compression stays below one.
-        let ramp = (0.5 * (1. - compression)).clamp(0., 0.18);
-        Self {
-            profile,
-            travel,
-            welt,
-            end,
-            thickness: knit.thick,
-            gather: knit.grip.clamp(0.1, 1.),
-            ramp,
-            compression: compression / (1. - ramp),
+    fn place(&self, guide: &WearMotion, p: &Anchor, d: f32) -> (P, f32) {
+        let (mut depth, mut lift) = guide.map(d);
+        if let Some(pivot) = self.pivot {
+            let [dz, dr] = guide.tail.offset((d - pivot).max(0.));
+            depth += dz;
+            lift += dr;
         }
-    }
-
-    fn shift(&self, t: f32) -> f32 {
-        // Integral of the remaining strain from this row to the anchor.
-        let remaining = if t < self.ramp {
-            1. - self.ramp - 0.5 * t * t / self.ramp
-        } else if t > 1. - self.ramp {
-            0.5 * (1. - t).powi(2) / self.ramp
-        } else {
-            1. - t - 0.5 * self.ramp
-        };
-        self.travel * (remaining / (1. - self.ramp))
-    }
-
-    fn place(&self, p: &Anchor, d: f32) -> (P, f32) {
         let from = self.profile.sample(d);
-        let at_rest = from.reach(p.turn) + p.offset;
-        let rest =
-            [from.centre[0] + at_rest * p.radial[0], from.centre[1] + at_rest * p.radial[1], self.profile.top - d];
-        if d >= self.end || self.travel == 0. {
-            return (if d == p.depth { p.point } else { rest }, 1.);
-        }
-        let t = ((d - self.welt) / (self.end - self.welt)).clamp(0., 1.);
-        let shift = self.shift(t);
-        let to = self.profile.sample(d + shift);
-        let reach = to.reach(p.turn);
-        // Positive relief only. Conserve longitudinal order while allowing
-        // the compressed material to fold outwards below the attached trim.
-        let relief = if t == 0. {
-            0.
-        } else {
-            // Stagger the ridges around a curved limb according to how far
-            // the centreline moved along this ray. Seam duplicates agree.
-            let bend = (to.centre[0] - from.centre[0]) * p.radial[0] + (to.centre[1] - from.centre[1]) * p.radial[1];
-            let rise = ((d - self.welt) / FOLD_PITCH).min(1.);
-            let phase = TAU * (d - self.welt) / FOLD_PITCH + rise * (bend / FOLD_PITCH).atan();
-            self.thickness * (1. - phase.cos()) * self.compression * (1. + self.gather) * (-t * 3.).exp()
-        };
-        let blend = (shift / CONTACT_RAMP).min(1.);
-        let offset = p.offset.max(-CLEARANCE * 0.5);
-        let r = reach + offset + CLEARANCE + relief;
+        let rest_radius = from.reach(p.turn) + p.offset;
         let [x, y] = p.radial;
-        let target = [to.centre[0] + r * x, to.centre[1] + r * y];
-        let adjusted =
-            [rest[0] + blend * (target[0] - rest[0]), rest[1] + blend * (target[1] - rest[1]), rest[2] - shift];
-        (adjusted, reach / from.reach(p.turn))
+        let rest = if d == p.depth {
+            p.point
+        } else {
+            [from.centre[0] + x * rest_radius, from.centre[1] + y * rest_radius, self.profile.top - d]
+        };
+        if d == depth && lift == 0. {
+            return (rest, 1.);
+        }
+        let to = self.profile.floor(depth);
+        let reach = to.reach(p.turn);
+        let blend = ((depth - d).abs() / CONTACT_RAMP).min(1.);
+        let r = reach + p.offset.max(-CLEARANCE * 0.5) + CLEARANCE;
+        let at = [
+            rest[0] + blend * (to.centre[0] + r * x - rest[0]) + lift * x,
+            rest[1] + blend * (to.centre[1] + r * y - rest[1]) + lift * y,
+            self.profile.top - depth,
+        ];
+        (at, 1. + blend * (reach / from.reach(p.turn) - 1.) + lift / from.reach(p.turn))
     }
 }

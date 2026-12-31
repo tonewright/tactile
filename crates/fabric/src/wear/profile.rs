@@ -16,6 +16,7 @@ pub(super) struct Profile {
     pub top: f32,
     pub length: f32,
     rings: Vec<Section>,
+    skin: Vec<Section>,
 }
 
 #[derive(Clone)]
@@ -79,6 +80,37 @@ impl Section {
     }
 }
 
+fn slice(points: &[P], faces: &[[u32; 3]], top: f32, length: f32, rows: usize) -> Result<Vec<Vec<Segment>>, WearError> {
+    let pitch = length / rows as f32;
+    let mut cuts = vec![Vec::new(); rows];
+    let mut count = 0;
+    for face in faces {
+        let p = face.map(|i| points[i as usize]);
+        let bands = p.map(|q| (((top - q[2]) / pitch) as usize).min(rows));
+        let start = *bands.iter().min().unwrap();
+        let end = *bands.iter().max().unwrap();
+        for (row, lines) in cuts.iter_mut().enumerate().take(end + 1).skip(start) {
+            let z = top - (row as f32 + 0.5) * pitch;
+            let mut hits = (0..3).filter_map(|k| {
+                let (a, b) = (p[k], p[(k + 1) % 3]);
+                if (a[2] > z) == (b[2] > z) {
+                    return None;
+                }
+                let t = (z - a[2]) / (b[2] - a[2]);
+                Some([mix(a[0], b[0], t), mix(a[1], b[1], t)])
+            });
+            if let (Some(a), Some(b)) = (hits.next(), hits.next()) {
+                count += 1;
+                if count > MAX_CUTS {
+                    return Err(WearError::Budget);
+                }
+                lines.push([a, b]);
+            }
+        }
+    }
+    Ok(cuts)
+}
+
 impl Profile {
     pub fn new(points: &[P], faces: &[[u32; 3]]) -> Result<Self, WearError> {
         if points.is_empty()
@@ -94,33 +126,7 @@ impl Profile {
             return Err(WearError::NotTube);
         }
         let rows = (length / PITCH).ceil() as usize;
-        let pitch = length / rows as f32;
-        let mut cuts = vec![Vec::new(); rows];
-        let mut count = 0;
-        for face in faces {
-            let p = face.map(|i| points[i as usize]);
-            let rows = p.map(|q| ((top - q[2]) / pitch) as usize);
-            let start = *rows.iter().min().unwrap();
-            let end = *rows.iter().max().unwrap();
-            for (row, lines) in cuts.iter_mut().enumerate().take(end + 1).skip(start) {
-                let z = top - (row as f32 + 0.5) * pitch;
-                let mut hits = (0..3).filter_map(|k| {
-                    let (a, b) = (p[k], p[(k + 1) % 3]);
-                    if (a[2] > z) == (b[2] > z) {
-                        return None;
-                    }
-                    let t = (z - a[2]) / (b[2] - a[2]);
-                    Some([mix(a[0], b[0], t), mix(a[1], b[1], t)])
-                });
-                if let (Some(a), Some(b)) = (hits.next(), hits.next()) {
-                    count += 1;
-                    if count > MAX_CUTS {
-                        return Err(WearError::Budget);
-                    }
-                    lines.push([a, b]);
-                }
-            }
-        }
+        let cuts = slice(points, faces, top, length, rows)?;
         let rays = std::array::from_fn(|i| {
             let (s, c) = (TAU * i as f32 / RAYS as f32).sin_cos();
             [c, s]
@@ -140,14 +146,77 @@ impl Profile {
                 previous.clone()
             })
             .collect();
-        Ok(Self { top, length, rings })
+        Ok(Self { top, length, rings, skin: Vec::new() })
     }
 
+    // A garment may cover only one limb of a complete body. Cast from
+    // its centreline and take the first intersection on each ray. Reject
+    // open or remote sections instead of picking up the opposite leg.
+    pub fn support(&mut self, points: &[P], faces: &[[u32; 3]]) -> Result<usize, WearError> {
+        if points.is_empty()
+            || faces.is_empty()
+            || points.iter().flatten().any(|v| !v.is_finite())
+            || faces.iter().flatten().any(|&v| v as usize >= points.len())
+        {
+            return Err(WearError::Geometry);
+        }
+        let cuts = slice(points, faces, self.top, self.length, self.rings.len())?;
+        let mut skin = self.rings.clone();
+        let rays: [XY; RAYS] = std::array::from_fn(|i| {
+            let (s, c) = (TAU * i as f32 / RAYS as f32).sin_cos();
+            [c, s]
+        });
+        let mut covered = 0;
+        for (ring, lines) in skin.iter_mut().zip(cuts) {
+            let mut nearest = [f32::INFINITY; RAYS];
+            for [a, b] in lines {
+                let origin = [a[0] - ring.centre[0], a[1] - ring.centre[1]];
+                let edge = [b[0] - a[0], b[1] - a[1]];
+                for (r, &ray) in nearest.iter_mut().zip(&rays) {
+                    let det = cross(ray, edge);
+                    if det.abs() < f32::EPSILON {
+                        continue;
+                    }
+                    let t = cross(origin, ray) / det;
+                    let hit = cross(origin, edge) / det;
+                    if (-1e-5..=1.00001).contains(&t) && hit > MIN_RADIUS {
+                        *r = r.min(hit)
+                    }
+                }
+            }
+            // Require almost a full circumference within 12 mm of the shell.
+            const FIT_GAP: f32 = 0.012;
+            let good = |i: usize| (nearest[i] - ring.radius[i]).abs() <= FIT_GAP;
+            if (0..RAYS).filter(|&i| good(i)).count() >= RAYS * 7 / 8 {
+                covered += 1;
+                ring.radius = std::array::from_fn(|i| if good(i) { nearest[i] } else { ring.radius[i] });
+            }
+        }
+        // Ignore small accessories crossing a handful of cuts.
+        if covered * 2 < skin.len() {
+            return Err(WearError::NotTube);
+        }
+        if self.body_bound() {
+            return Err(WearError::Ambiguous);
+        }
+        self.skin = skin;
+        Ok(covered)
+    }
+
+    pub fn floor(&self, depth: f32) -> Sample<'_> {
+        self.interpolate(depth, if self.skin.is_empty() { &self.rings } else { &self.skin })
+    }
+    pub fn body_bound(&self) -> bool {
+        !self.skin.is_empty()
+    }
     pub fn sample(&self, depth: f32) -> Sample<'_> {
-        let row = (depth / self.length * self.rings.len() as f32 - 0.5).clamp(0., (self.rings.len() - 1) as f32);
+        self.interpolate(depth, &self.rings)
+    }
+    fn interpolate<'a>(&self, depth: f32, rings: &'a [Section]) -> Sample<'a> {
+        let row = (depth / self.length * rings.len() as f32 - 0.5).clamp(0., (rings.len() - 1) as f32);
         let lo = row as usize;
-        let hi = (lo + 1).min(self.rings.len() - 1);
-        let (a, b, t) = (&self.rings[lo], &self.rings[hi], row.fract());
+        let hi = (lo + 1).min(rings.len() - 1);
+        let (a, b, t) = (&rings[lo], &rings[hi], row.fract());
         Sample { centre: std::array::from_fn(|i| mix(a.centre[i], b.centre[i], t)), a, b, t }
     }
 }
@@ -159,6 +228,9 @@ pub(super) struct Sample<'a> {
     t: f32,
 }
 impl Sample<'_> {
+    pub fn mean(&self) -> f32 {
+        mix(self.a.radius.iter().sum::<f32>(), self.b.radius.iter().sum::<f32>(), self.t) / RAYS as f32
+    }
     pub fn reach(&self, turn: f32) -> f32 {
         mix(self.a.reach(turn), self.b.reach(turn), self.t)
     }

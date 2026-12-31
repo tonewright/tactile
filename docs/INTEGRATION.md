@@ -144,12 +144,20 @@ Use `WearFit::new` with the original triangle indices and Z-up rest positions in
 The binding samples the authored shell at horizontal cuts. It needs one tube, an upper
 opening and enough closed sections down the limb. Bind again after a rest shape changes.
 
-For a separate lace panel or eyelets on the same opening, call `fit.trim(points)`.
-Only pass explicitly associated details. An unsupported span or a distant detail returns
-`WearError::Detached`. Sample both bindings with the same travel and knit, and publish
-both poses together. Travel must be nonnegative and shorter than the fitted length.
+Call `fit.bind_body(points, faces)` for each candidate body in the same rest pose
+before binding trim. It returns false for insufficient coverage and rejects a second
+match with `WearError::Ambiguous`. Check `has_body()` if measured support is required.
+Uncovered sections use the fitted shell. A sampled surface cannot guarantee triangle
+clearance. Rebuild the binding when the body, garment shape or visibility changes.
 
-`pose` is an absolute, kinematic preview. The opening follows the changing cross sections,
-then compressed fabric gathers below the welt. Positive radial relief approximates folds.
-The profile estimates contact from the garment itself. It cannot certify collision clearance
-against a separate body mesh. Use `Garment` for forces, slipping, rolling and tearing.
+Use `fit.trim(points)` for sewn details or `fit.trim_mesh(points, faces)` for a
+decoration that may have two hanging ends. Only pass explicitly associated details.
+An unsupported span or a distant detail returns `WearError::Detached`.
+
+Check `accepts_knit(travel, knit)` before committing a distance. For a reproducible
+held pose, `pose` replays a pull from rest at up to 0.36 m/s and holds for 100 ms.
+For interactive use, create `fit.motion(knit, maximum_travel)` once. Advance one
+120 Hz tick per `tick(Some(distance))` using absolute metres. Continue with
+`tick(None)` after release. Sample the garment and trim from that same clock and
+publish them together. Sampling does not advance time. Use `Garment` for a local
+pinch, rolling the opening over itself or tearing the knit.
