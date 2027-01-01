@@ -15,6 +15,7 @@ use tactile_cut::Section;
 
 pub use bands::{cut, Banded, Room};
 use limb::{Along, Tree};
+pub use section::garment_samples;
 
 /// A bone of the figure at rest, `body` for one of the figure's own rather than a cloth's, a hair's or a prop's.
 #[derive(Clone, Copy, Debug, PartialEq)]

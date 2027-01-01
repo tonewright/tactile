@@ -20,6 +20,13 @@ replace each `tag` with `rev` and the same full commit ID from that revision.
 
 ## Estimating support
 
+For weighted garments, a revision that exports `tactile_pull::garment_samples` lets you
+check the cost before preparing skin weights. Pass the validated positions, triangles
+and units per metre you will give to `find`, followed by your maximum sample count.
+The function returns the count up to and including that maximum. It returns `None`
+as soon as the next triangle would exceed the limit. The count covers the whole
+garment before side selection and clipping. Budget separate support surfaces independently.
+
 For one upright garment without measured rings, pass Z-up rest points in metres to
 `Upright::measure`. This checks a height of 50–1500 mm and a width and depth no larger
 than that height. Use `top()` for the first highest vertex. Call `limb(faces)` before

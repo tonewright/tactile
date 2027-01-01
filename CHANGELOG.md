@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Count garment section samples with `tactile_pull::garment_samples` before allocating a fit.
 - Estimate a support for a Z-up garment without a measured body using `Upright`.
 - Report `WearError::InUse` when binding a body after trim or motion shares the fit.
 - Fit a measured cuff position and its linked trim to an upright garment with `WearFit`.
