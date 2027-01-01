@@ -14,6 +14,7 @@ pub(crate) const APART: f64 = 0.005;
 
 // A triangle is read at points this near one another, in metres, so no side of a section it crosses is passed by.
 const GRAIN: f64 = 0.002;
+const MAX_SUBDIVISIONS: usize = 64;
 // How deep under a piece, and how far through it, the skin it is worn on lies, in metres.
 const DEEP: f64 = 0.04;
 const THROUGH: f64 = 0.003;
@@ -32,9 +33,34 @@ struct Seen {
     from: [(u32, f64); 3],
 }
 
-fn read_at(corners: [Vec3; 3], grain: f64, mut each: impl FnMut(Vec3, [f64; 3])) {
+fn subdivisions(corners: [Vec3; 3], grain: f64) -> usize {
     let long = (0..3).map(|k| norm(sub(corners[k], corners[(k + 1) % 3]))).fold(0.0, f64::max);
-    let n = ((long / grain).ceil() as usize).clamp(1, 64);
+    ((long / grain).ceil() as usize).clamp(1, MAX_SUBDIVISIONS)
+}
+
+/// Count the section samples for all supplied garment triangles, stopping at the first
+/// triangle that would exceed `limit`. Returns `None` if the limit would be exceeded.
+///
+/// Pass the same validated positions, in-range indices and units per metre as for [`crate::find`].
+/// This counts visits before side selection and section clipping. It excludes any separate
+/// support surfaces. No sample storage is allocated.
+///
+/// # Panics
+///
+/// An out-of-range vertex index can panic.
+pub fn garment_samples(places: &[Vec3], triangles: &[[u32; 3]], metre: f64, limit: usize) -> Option<usize> {
+    let grain = GRAIN * metre;
+    let mut remaining = limit;
+    for triangle in triangles {
+        let n = subdivisions(triangle.map(|i| places[i as usize]), grain);
+        // The inclusive rows below contain n + 1, n, ..., 1 samples.
+        remaining = remaining.checked_sub((n + 1) * (n + 2) / 2)?;
+    }
+    Some(limit - remaining)
+}
+
+fn read_at(corners: [Vec3; 3], grain: f64, mut each: impl FnMut(Vec3, [f64; 3])) {
+    let n = subdivisions(corners, grain);
     for i in 0..=n {
         for j in 0..=n - i {
             let (u, v) = (i as f64 / n as f64, j as f64 / n as f64);
@@ -236,4 +262,33 @@ fn weighted(mesh: &Mesh, seen: &Seen) -> Vec<(usize, f64)> {
     let all: f64 = held.iter().map(|h| h.1).sum();
     held.iter_mut().for_each(|h| h.1 /= all.max(1e-12));
     held
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn budget_matches_visits_at_rounding_boundaries_and_the_cap() {
+        let widened = f64::from(0.002_f32);
+        for (edge, metre, expected) in [
+            (0., 1., 3),
+            (GRAIN.next_down(), 1., 3),
+            (GRAIN, 1., 3),
+            (GRAIN.next_up(), 1., 6),
+            (widened, 1., 6),
+            (2., 1000., 3),
+            (1., 1., 2145),
+        ] {
+            let points = [[0.; 3], [edge, 0., 0.], [edge / 2., edge / 2., 0.]];
+            let mut visits = 0;
+            read_at(points, GRAIN * metre, |_, _| visits += 1);
+            assert_eq!(visits, expected);
+            let faces = [[0, 1, 2], [2, 1, 0]];
+            assert_eq!(garment_samples(&points, &faces, metre, visits * 2), Some(visits * 2));
+            assert_eq!(garment_samples(&points, &faces, metre, visits * 2 - 1), None);
+            assert_eq!(garment_samples(&points, &faces, metre, usize::MAX), Some(visits * 2));
+        }
+        assert_eq!(garment_samples(&[], &[], 1., 0), Some(0));
+    }
 }
